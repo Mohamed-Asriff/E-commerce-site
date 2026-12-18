@@ -1,37 +1,33 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import App from '../App'
-import { adminCredentials } from '../data/adminSeed'
+import { useAuth } from '../contexts/AuthContext'
 
 function AdminLoginPage() {
   const navigate = useNavigate()
+  const { isAuthenticated, isAdmin, loading, isConfigured, signInAdmin } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
-  const isAuthenticated = useMemo(
-    () => localStorage.getItem('admin-auth') === 'true',
-    []
-  )
-
-  if (isAuthenticated) {
+  if (!loading && isAuthenticated && isAdmin) {
     return <Navigate to="/admin/dashboard" replace />
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
+    setError('')
+    setSubmitting(true)
 
-    const isValid =
-      email.trim().toLowerCase() === adminCredentials.email &&
-      password === adminCredentials.password
-
-    if (!isValid) {
-      setError('Invalid admin email or password.')
-      return
+    try {
+      await signInAdmin(email, password)
+      navigate('/admin/dashboard', { replace: true })
+    } catch (err) {
+      setError(err.message || 'Invalid admin email or password.')
+    } finally {
+      setSubmitting(false)
     }
-
-    localStorage.setItem('admin-auth', 'true')
-    navigate('/admin/dashboard', { replace: true })
   }
 
   return (
@@ -48,15 +44,24 @@ function AdminLoginPage() {
             <h1>Admin Sign in</h1>
             <div className="auth-overlay-subtitle">
               <span className="auth-protect-dot" aria-hidden="true" />
-              <span>Use your admin email and password</span>
+              <span>Authenticated via Supabase Auth &amp; Row Level Security</span>
             </div>
           </div>
 
           <form className="auth-overlay-form" onSubmit={handleSubmit}>
+            {!isConfigured && (
+              <div className="auth-overlay-error">
+                Database not configured. Add <code>VITE_SUPABASE_URL</code> and{' '}
+                <code>VITE_SUPABASE_ANON_KEY</code> in your <code>.env</code> file (or GitHub
+                Actions secrets for deployment) and rebuild.
+              </div>
+            )}
+
             <label>
               Email
               <input
                 type="email"
+                required
                 placeholder="Admin email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
@@ -68,6 +73,7 @@ function AdminLoginPage() {
               Password
               <input
                 type="password"
+                required
                 placeholder="Password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -77,8 +83,12 @@ function AdminLoginPage() {
 
             {error && <div className="auth-overlay-error">{error}</div>}
 
-            <button type="submit" className="primary auth-overlay-submit">
-              Continue
+            <button
+              type="submit"
+              className="primary auth-overlay-submit"
+              disabled={submitting || !isConfigured}
+            >
+              {submitting ? 'Signing in...' : 'Continue'}
             </button>
 
             <div className="auth-overlay-links">

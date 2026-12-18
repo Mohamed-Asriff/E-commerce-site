@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import AdminLayout from '../components/AdminLayout'
 import AdminModal, { ConfirmDialog } from '../components/AdminModal'
-import { CUSTOMER_SEGMENTS, CUSTOMER_STATUSES, initialCustomers } from '../data/adminSeed'
+import { CUSTOMER_SEGMENTS, CUSTOMER_STATUSES, DEFAULT_STORE_SETTINGS } from '../data/adminSeed'
 import {
+  createCustomer,
+  deleteCustomer,
   exportToCsv,
+  fetchCustomers,
+  fetchOrders,
+  fetchStoreSettings,
   formatCurrency,
-  loadAdminCustomers,
-  loadAdminOrders,
-  loadAdminSettings,
-  saveAdminCustomers
+  subscribeToTable,
+  updateCustomer
 } from '../data/adminStore'
 
 function emptyCustomerForm() {
@@ -34,9 +36,12 @@ function getInitials(name) {
 }
 
 function AdminCustomersPage() {
-  const settings = useMemo(() => loadAdminSettings(), [])
-  const [customers, setCustomers] = useState(() => loadAdminCustomers(initialCustomers))
-  const orders = useMemo(() => loadAdminOrders(), [])
+  const [settings, setSettings] = useState(DEFAULT_STORE_SETTINGS)
+  const [customers, setCustomers] = useState([])
+  const [orders, setOrders] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
   const [search, setSearch] = useState('')
   const [segmentFilter, setSegmentFilter] = useState('All')
@@ -51,11 +56,37 @@ function AdminCustomersPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [notice, setNotice] = useState('')
 
-  const isAuthenticated = useMemo(() => localStorage.getItem('admin-auth') === 'true', [])
+  const loadData = useCallback(async () => {
+    try {
+      const [custData, ordData, setData] = await Promise.all([
+        fetchCustomers(),
+        fetchOrders(),
+        fetchStoreSettings()
+      ])
+      setCustomers(custData)
+      setOrders(ordData)
+      setSettings(setData)
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Failed to load customers from database.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    saveAdminCustomers(customers)
-  }, [customers])
+    const timer = setTimeout(() => {
+      loadData()
+    }, 0)
+    const unsubs = [
+      subscribeToTable('customers', loadData),
+      subscribeToTable('orders', loadData)
+    ]
+    return () => {
+      clearTimeout(timer)
+      unsubs.forEach((unsub) => unsub())
+    }
+  }, [loadData])
 
   const customerMetrics = useMemo(() => {
     const map = new Map()
@@ -99,10 +130,6 @@ function AdminCustomersPage() {
     })
   }, [customers, search, segmentFilter, statusFilter])
 
-  if (!isAuthenticated) {
-    return <Navigate to="/admin" replace />
-  }
-
   const openCreateModal = () => {
     setEditingCustomer(null)
     setForm(emptyCustomerForm())
@@ -126,21 +153,13 @@ function AdminCustomersPage() {
     setFormOpen(true)
   }
 
-  const handleSaveCustomer = (event) => {
+  const handleSaveCustomer = async (event) => {
     event.preventDefault()
 
     const fullName = form.fullName.trim()
     const email = form.email.trim().toLowerCase()
     if (!fullName || !email) {
       setFormError('Full name and email are required.')
-      return
-    }
-
-    const duplicateEmail = customers.some(
-      (c) => c.email.toLowerCase() === email && c.id !== editingCustomer?.id
-    )
-    if (duplicateEmail) {
-      setFormError(`A customer with email "${email}" already exists.`)
       return
     }
 
@@ -155,47 +174,78 @@ function AdminCustomersPage() {
       notes: form.notes.trim()
     }
 
-    if (editingCustomer) {
-      setCustomers((current) =>
-        current.map((c) => (c.id === editingCustomer.id ? { ...c, ...payload } : c))
-      )
-      setNotice(`Updated customer "${fullName}".`)
-    } else {
-      const nextId =
-        customers.reduce((max, c) => Math.max(max, Number(c.id) || 500), 500) + 1
-      setCustomers((current) => [
-        { id: nextId, joinedAt: new Date().toISOString().slice(0, 10), ...payload },
-        ...current
-      ])
-      setNotice(`Added customer "${fullName}".`)
+    setSaving(true)
+    setFormError('')
+    try {
+      if (editingCustomer) {
+        const updated = await updateCustomer(editingCustomer.id, payload)
+        setCustomers((current) => current.map((c) => (c.id === updated.id ? updated : c)))
+        setNotice(`Updated customer "${updated.fullName}" in the database.`)
+      } else {
+        const created = await createCustomer({
+          ...payload,
+          joinedAt: new Date().toISOString().slice(0, 10)
+        })
+        setCustomers((current) => [created, ...current])
+        setNotice(`Added customer "${created.fullName}" to the database.`)
+      }
+      setFormOpen(false)
+      setEditingCustomer(null)
+    } catch (err) {
+      setFormError(err.message || 'Unable to save customer.')
+    } finally {
+      setSaving(false)
     }
-
-    setFormOpen(false)
-    setEditingCustomer(null)
   }
 
-  const handleToggleStatus = (customer) => {
+  const handleToggleStatus = async (customer) => {
     const nextStatus = customer.status === 'Active' ? 'Blocked' : 'Active'
-    setCustomers((current) =>
-      current.map((c) => (c.id === customer.id ? { ...c, status: nextStatus } : c))
-    )
-    setNotice(`${customer.fullName} marked as ${nextStatus}.`)
+    setError('')
+    try {
+      const updated = await updateCustomer(customer.id, { status: nextStatus })
+      setCustomers((current) => current.map((c) => (c.id === updated.id ? updated : c)))
+      setNotice(`${updated.fullName} marked as ${nextStatus}.`)
+    } catch (err) {
+      setError(err.message || 'Failed to update customer status.')
+    }
   }
 
-  const handleDeleteCustomer = () => {
+  const handleDeleteCustomer = async () => {
     if (!deleteTarget) return
-    setCustomers((current) => current.filter((c) => c.id !== deleteTarget.id))
-    if (profileCustomer?.id === deleteTarget.id) {
-      setProfileCustomer(null)
+    setSaving(true)
+    setError('')
+    try {
+      await deleteCustomer(deleteTarget.id)
+      setCustomers((current) => current.filter((c) => c.id !== deleteTarget.id))
+      if (profileCustomer?.id === deleteTarget.id) {
+        setProfileCustomer(null)
+      }
+      setNotice(`Removed "${deleteTarget.fullName}" from customers.`)
+      setDeleteTarget(null)
+    } catch (err) {
+      setError(err.message || 'Failed to delete customer.')
+    } finally {
+      setSaving(false)
     }
-    setNotice(`Removed "${deleteTarget.fullName}" from customers.`)
-    setDeleteTarget(null)
   }
 
   const handleExport = () => {
     exportToCsv(
       `eltronics-customers-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['ID', 'Full Name', 'Email', 'Phone', 'City', 'Address', 'Segment', 'Status', 'Orders', 'Total Spend', 'Joined', 'Notes'],
+      [
+        'ID',
+        'Full Name',
+        'Email',
+        'Phone',
+        'City',
+        'Address',
+        'Segment',
+        'Status',
+        'Orders',
+        'Total Spend',
+        'Joined',
+        'Notes'
+      ],
       filteredCustomers.map((c) => {
         const meta = customerMetrics.get(c.id) || { orderCount: 0, totalSpend: 0 }
         return [
@@ -221,13 +271,13 @@ function AdminCustomersPage() {
     <AdminLayout
       eyebrow="CRM"
       title="Customers"
-      subtitle="Manage customer profiles, segments, account status, notes, and lifetime order history."
+      subtitle="Shared online customer directory — synced securely across all admin sessions."
       actions={
         <>
-          <button type="button" className="ghost" onClick={handleExport}>
+          <button type="button" className="ghost" onClick={handleExport} disabled={loading}>
             Export CSV
           </button>
-          <button type="button" className="primary" onClick={openCreateModal}>
+          <button type="button" className="primary" onClick={openCreateModal} disabled={loading}>
             + Add Customer
           </button>
         </>
@@ -257,6 +307,15 @@ function AdminCustomersPage() {
           <span className="admin-stat-meta">Matched non-cancelled orders</span>
         </article>
       </section>
+
+      {error && (
+        <div className="admin-error">
+          <span>{error}</span>
+          <button type="button" className="admin-text-link" onClick={loadData}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div className="admin-success">
@@ -304,132 +363,144 @@ function AdminCustomersPage() {
           </select>
         </div>
 
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Customer</th>
-                <th>Contact</th>
-                <th>Orders</th>
-                <th>Total Spend</th>
-                <th>Segment</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredCustomers.length === 0 ? (
+        {loading ? (
+          <div className="admin-loading-state">
+            <div className="admin-spinner" aria-hidden="true" />
+            <p>Loading customers from database...</p>
+          </div>
+        ) : (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
                 <tr>
-                  <td colSpan="7" className="admin-table-empty">
-                    No customers match your current filters.
-                  </td>
+                  <th>Customer</th>
+                  <th>Contact</th>
+                  <th>Orders</th>
+                  <th>Total Spend</th>
+                  <th>Segment</th>
+                  <th>Status</th>
+                  <th>Actions</th>
                 </tr>
-              ) : (
-                filteredCustomers.map((customer) => {
-                  const meta = customerMetrics.get(customer.id) || {
-                    orderCount: 0,
-                    totalSpend: 0
-                  }
-                  return (
-                    <tr key={customer.id}>
-                      <td>
-                        <div className="admin-product-cell">
-                          <div className="admin-customer-avatar">
-                            {getInitials(customer.fullName)}
-                          </div>
-                          <div>
-                            <strong>{customer.fullName}</strong>
-                            <div className="admin-subtext">
-                              {customer.city || 'No city'} · Joined {customer.joinedAt}
+              </thead>
+              <tbody>
+                {filteredCustomers.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="admin-table-empty">
+                      No customers match your current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredCustomers.map((customer) => {
+                    const meta = customerMetrics.get(customer.id) || {
+                      orderCount: 0,
+                      totalSpend: 0
+                    }
+                    return (
+                      <tr key={customer.id}>
+                        <td>
+                          <div className="admin-product-cell">
+                            <div className="admin-customer-avatar">
+                              {getInitials(customer.fullName)}
+                            </div>
+                            <div>
+                              <strong>{customer.fullName}</strong>
+                              <div className="admin-subtext">
+                                {customer.city || 'No city'} · Joined {customer.joinedAt}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td>
-                        <div>{customer.email}</div>
-                        <div className="admin-subtext">{customer.phone || '—'}</div>
-                      </td>
-                      <td className="admin-mono">{meta.orderCount}</td>
-                      <td className="admin-mono">
-                        {formatCurrency(meta.totalSpend, settings.currency)}
-                      </td>
-                      <td>
-                        <span
-                          className={`admin-pill ${
-                            customer.segment === 'VIP'
-                              ? 'admin-pill--info'
-                              : customer.segment === 'New'
-                              ? 'admin-pill--warn'
-                              : 'admin-pill--neutral'
-                          }`}
-                        >
-                          {customer.segment}
-                        </span>
-                      </td>
-                      <td>
-                        <span
-                          className={`admin-pill ${
-                            customer.status === 'Active'
-                              ? 'admin-pill--success'
-                              : 'admin-pill--danger'
-                          }`}
-                        >
-                          {customer.status}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="admin-actions">
-                          <button
-                            type="button"
-                            className="ghost small"
-                            onClick={() => setProfileCustomer(customer)}
+                        </td>
+                        <td>
+                          <div>{customer.email}</div>
+                          <div className="admin-subtext">{customer.phone || '—'}</div>
+                        </td>
+                        <td className="admin-mono">{meta.orderCount}</td>
+                        <td className="admin-mono">
+                          {formatCurrency(meta.totalSpend, settings.currency)}
+                        </td>
+                        <td>
+                          <span
+                            className={`admin-pill ${
+                              customer.segment === 'VIP'
+                                ? 'admin-pill--info'
+                                : customer.segment === 'New'
+                                ? 'admin-pill--warn'
+                                : 'admin-pill--neutral'
+                            }`}
                           >
-                            Profile
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost small"
-                            onClick={() => openEditModal(customer)}
+                            {customer.segment}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`admin-pill ${
+                              customer.status === 'Active'
+                                ? 'admin-pill--success'
+                                : 'admin-pill--danger'
+                            }`}
                           >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost small"
-                            onClick={() => handleToggleStatus(customer)}
-                          >
-                            {customer.status === 'Active' ? 'Block' : 'Unblock'}
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost small admin-action-danger"
-                            onClick={() => setDeleteTarget(customer)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                            {customer.status}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="admin-actions">
+                            <button
+                              type="button"
+                              className="ghost small"
+                              onClick={() => setProfileCustomer(customer)}
+                            >
+                              Profile
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost small"
+                              onClick={() => openEditModal(customer)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost small"
+                              onClick={() => handleToggleStatus(customer)}
+                            >
+                              {customer.status === 'Active' ? 'Block' : 'Unblock'}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost small admin-action-danger"
+                              onClick={() => setDeleteTarget(customer)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <AdminModal
         open={formOpen}
         title={editingCustomer ? 'Edit Customer' : 'Add Customer'}
         subtitle="Keep customer contact information and segment tags accurate."
-        onClose={() => setFormOpen(false)}
+        onClose={() => !saving && setFormOpen(false)}
         footer={
           <>
-            <button type="button" className="ghost" onClick={() => setFormOpen(false)}>
+            <button
+              type="button"
+              className="ghost"
+              disabled={saving}
+              onClick={() => setFormOpen(false)}
+            >
               Cancel
             </button>
-            <button type="submit" form="customer-form" className="primary">
-              {editingCustomer ? 'Save Changes' : 'Add Customer'}
+            <button type="submit" form="customer-form" className="primary" disabled={saving}>
+              {saving ? 'Saving...' : editingCustomer ? 'Save Changes' : 'Add Customer'}
             </button>
           </>
         }
@@ -616,9 +687,9 @@ function AdminCustomersPage() {
         open={Boolean(deleteTarget)}
         title="Delete customer"
         message={`Are you sure you want to remove "${deleteTarget?.fullName}" from your customer directory?`}
-        confirmLabel="Delete customer"
+        confirmLabel={saving ? 'Deleting...' : 'Delete customer'}
         onConfirm={handleDeleteCustomer}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => !saving && setDeleteTarget(null)}
       />
     </AdminLayout>
   )

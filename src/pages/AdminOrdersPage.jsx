@@ -1,18 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import AdminLayout from '../components/AdminLayout'
 import AdminModal, { ConfirmDialog } from '../components/AdminModal'
-import { ORDER_STATUSES, PAYMENT_STATUSES, initialOrders } from '../data/adminSeed'
+import { DEFAULT_STORE_SETTINGS, ORDER_STATUSES, PAYMENT_STATUSES } from '../data/adminSeed'
 import {
-  computeStockStatus,
+  createOrder,
+  deleteOrder,
   exportToCsv,
+  fetchCustomers,
+  fetchOrders,
+  fetchProducts,
+  fetchStoreSettings,
   formatCurrency,
-  loadAdminCustomers,
-  loadAdminOrders,
-  loadAdminProducts,
-  loadAdminSettings,
-  saveAdminOrders,
-  saveAdminProducts
+  subscribeToTable,
+  updateOrder,
+  updateProduct
 } from '../data/adminStore'
 
 function orderStatusClass(status) {
@@ -45,10 +46,13 @@ function paymentStatusClass(status) {
 }
 
 function AdminOrdersPage() {
-  const settings = useMemo(() => loadAdminSettings(), [])
-  const [orders, setOrders] = useState(() => loadAdminOrders(initialOrders))
-  const [products, setProducts] = useState(() => loadAdminProducts())
-  const customers = useMemo(() => loadAdminCustomers(), [])
+  const [settings, setSettings] = useState(DEFAULT_STORE_SETTINGS)
+  const [orders, setOrders] = useState([])
+  const [products, setProducts] = useState([])
+  const [customers, setCustomers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
@@ -72,15 +76,40 @@ function AdminOrdersPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [notice, setNotice] = useState('')
 
-  const isAuthenticated = useMemo(() => localStorage.getItem('admin-auth') === 'true', [])
+  const loadData = useCallback(async () => {
+    try {
+      const [ordData, prodData, custData, setData] = await Promise.all([
+        fetchOrders(),
+        fetchProducts(),
+        fetchCustomers(),
+        fetchStoreSettings()
+      ])
+      setOrders(ordData)
+      setProducts(prodData)
+      setCustomers(custData)
+      setSettings(setData)
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Failed to load orders from database.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    saveAdminOrders(orders)
-  }, [orders])
-
-  useEffect(() => {
-    saveAdminProducts(products)
-  }, [products])
+    const timer = setTimeout(() => {
+      loadData()
+    }, 0)
+    const unsubs = [
+      subscribeToTable('orders', loadData),
+      subscribeToTable('products', loadData),
+      subscribeToTable('customers', loadData)
+    ]
+    return () => {
+      clearTimeout(timer)
+      unsubs.forEach((unsub) => unsub())
+    }
+  }, [loadData])
 
   const stats = useMemo(() => {
     const pending = orders.filter((o) => o.status === 'Pending').length
@@ -111,15 +140,16 @@ function AdminOrdersPage() {
       .sort((a, b) => String(b.date).localeCompare(String(a.date)) || Number(b.id) - Number(a.id))
   }, [orders, search, statusFilter, paymentFilter])
 
-  if (!isAuthenticated) {
-    return <Navigate to="/admin" replace />
-  }
-
-  const updateOrderField = (orderId, patch) => {
-    setOrders((current) =>
-      current.map((order) => (order.id === orderId ? { ...order, ...patch } : order))
-    )
-    setSelectedOrder((current) => (current && current.id === orderId ? { ...current, ...patch } : current))
+  const handleUpdateOrder = async (orderId, patch, toastText) => {
+    setError('')
+    try {
+      const updated = await updateOrder(orderId, patch)
+      setOrders((current) => current.map((order) => (order.id === updated.id ? updated : order)))
+      setSelectedOrder((current) => (current && current.id === updated.id ? updated : current))
+      if (toastText) setNotice(toastText)
+    } catch (err) {
+      setError(err.message || 'Failed to update order.')
+    }
   }
 
   const handleOpenCreate = () => {
@@ -157,7 +187,7 @@ function AdminOrdersPage() {
     ? Number(selectedProduct.price) * Math.max(1, Number(createForm.quantity) || 1)
     : 0
 
-  const handleCreateOrder = (event) => {
+  const handleCreateOrder = async (event) => {
     event.preventDefault()
 
     if (!createForm.customer.trim()) {
@@ -170,58 +200,79 @@ function AdminOrdersPage() {
     }
 
     const quantity = Math.max(1, Math.round(Number(createForm.quantity) || 1))
-    const nextId =
-      orders.reduce((max, order) => Math.max(max, Number(order.id) || 1000), 1000) + 1
 
-    const newOrder = {
-      id: nextId,
-      customer: createForm.customer.trim(),
-      email: createForm.email.trim(),
-      contactNumber: createForm.contactNumber.trim(),
-      shippingAddress: createForm.shippingAddress.trim(),
-      itemName: selectedProduct.name,
-      quantity,
-      total: Number((selectedProduct.price * quantity).toFixed(2)),
-      status: createForm.status,
-      paymentStatus: createForm.paymentStatus,
-      date: new Date().toISOString().slice(0, 10),
-      notes: createForm.notes.trim()
+    setSaving(true)
+    setFormError('')
+    try {
+      const created = await createOrder({
+        customer: createForm.customer.trim(),
+        email: createForm.email.trim(),
+        contactNumber: createForm.contactNumber.trim(),
+        shippingAddress: createForm.shippingAddress.trim(),
+        itemName: selectedProduct.name,
+        quantity,
+        total: Number((selectedProduct.price * quantity).toFixed(2)),
+        status: createForm.status,
+        paymentStatus: createForm.paymentStatus,
+        date: new Date().toISOString().slice(0, 10),
+        notes: createForm.notes.trim()
+      })
+
+      setOrders((current) => [created, ...current])
+
+      if (createForm.deductStock) {
+        const nextStock = Math.max(0, Number(selectedProduct.stock || 0) - quantity)
+        const updatedProduct = await updateProduct(selectedProduct.id, { stock: nextStock })
+        setProducts((current) =>
+          current.map((p) => (p.id === updatedProduct.id ? updatedProduct : p))
+        )
+      }
+
+      setCreateOpen(false)
+      setNotice(`Created order #${created.id} for ${created.customer}.`)
+    } catch (err) {
+      setFormError(err.message || 'Failed to create order.')
+    } finally {
+      setSaving(false)
     }
-
-    setOrders((current) => [newOrder, ...current])
-
-    if (createForm.deductStock) {
-      setProducts((current) =>
-        current.map((p) => {
-          if (p.id !== selectedProduct.id) return p
-          const nextStock = Math.max(0, Number(p.stock || 0) - quantity)
-          return {
-            ...p,
-            stock: nextStock,
-            stockStatus: computeStockStatus(nextStock, p.lowStockThreshold)
-          }
-        })
-      )
-    }
-
-    setCreateOpen(false)
-    setNotice(`Created order #${nextId} for ${newOrder.customer}.`)
   }
 
-  const handleDeleteOrder = () => {
+  const handleDeleteOrder = async () => {
     if (!deleteTarget) return
-    setOrders((current) => current.filter((o) => o.id !== deleteTarget.id))
-    if (selectedOrder?.id === deleteTarget.id) {
-      setSelectedOrder(null)
+    setSaving(true)
+    setError('')
+    try {
+      await deleteOrder(deleteTarget.id)
+      setOrders((current) => current.filter((o) => o.id !== deleteTarget.id))
+      if (selectedOrder?.id === deleteTarget.id) {
+        setSelectedOrder(null)
+      }
+      setNotice(`Deleted order #${deleteTarget.id}.`)
+      setDeleteTarget(null)
+    } catch (err) {
+      setError(err.message || 'Failed to delete order.')
+    } finally {
+      setSaving(false)
     }
-    setNotice(`Deleted order #${deleteTarget.id}.`)
-    setDeleteTarget(null)
   }
 
   const handleExport = () => {
     exportToCsv(
       `eltronics-orders-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Order ID', 'Date', 'Customer', 'Email', 'Phone', 'Item', 'Quantity', 'Total', 'Status', 'Payment', 'Address', 'Notes'],
+      [
+        'Order ID',
+        'Date',
+        'Customer',
+        'Email',
+        'Phone',
+        'Item',
+        'Quantity',
+        'Total',
+        'Status',
+        'Payment',
+        'Address',
+        'Notes'
+      ],
       filteredOrders.map((o) => [
         o.id,
         o.date,
@@ -245,13 +296,13 @@ function AdminOrdersPage() {
       eyebrow="Sales & Fulfillment"
       title="Order Management"
       subtitle="Track order statuses, manage payments, inspect shipping details, and create manual orders."
-      pendingOrdersCount={stats.pending + stats.processing}
+      pendingOrdersCount={settings.orderAlerts !== false ? stats.pending + stats.processing : 0}
       actions={
         <>
-          <button type="button" className="ghost" onClick={handleExport}>
+          <button type="button" className="ghost" onClick={handleExport} disabled={loading}>
             Export CSV
           </button>
-          <button type="button" className="primary" onClick={handleOpenCreate}>
+          <button type="button" className="primary" onClick={handleOpenCreate} disabled={loading}>
             + New Order
           </button>
         </>
@@ -283,6 +334,15 @@ function AdminOrdersPage() {
           <span className="admin-stat-meta">Completed orders</span>
         </article>
       </section>
+
+      {error && (
+        <div className="admin-error">
+          <span>{error}</span>
+          <button type="button" className="admin-text-link" onClick={loadData}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div className="admin-success">
@@ -336,102 +396,115 @@ function AdminOrdersPage() {
           </select>
         </div>
 
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Order</th>
-                <th>Customer</th>
-                <th>Item &amp; Qty</th>
-                <th>Total</th>
-                <th>Payment</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOrders.length === 0 ? (
+        {loading ? (
+          <div className="admin-loading-state">
+            <div className="admin-spinner" aria-hidden="true" />
+            <p>Loading orders from database...</p>
+          </div>
+        ) : (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
                 <tr>
-                  <td colSpan="7" className="admin-table-empty">
-                    No orders match your current filters.
-                  </td>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Item &amp; Qty</th>
+                  <th>Total</th>
+                  <th>Payment</th>
+                  <th>Status</th>
+                  <th>Actions</th>
                 </tr>
-              ) : (
-                filteredOrders.map((order) => (
-                  <tr key={order.id}>
-                    <td>
-                      <strong className="admin-mono">#{order.id}</strong>
-                      <div className="admin-subtext">{order.date}</div>
-                    </td>
-                    <td>
-                      <strong>{order.customer}</strong>
-                      <div className="admin-subtext">{order.contactNumber || order.email}</div>
-                    </td>
-                    <td>
-                      <div>{order.itemName}</div>
-                      <div className="admin-subtext">Qty: {order.quantity}</div>
-                    </td>
-                    <td className="admin-mono">
-                      {formatCurrency(order.total, settings.currency)}
-                    </td>
-                    <td>
-                      <select
-                        className={`admin-inline-select ${paymentStatusClass(order.paymentStatus)}`}
-                        value={order.paymentStatus}
-                        aria-label={`Payment status for order ${order.id}`}
-                        onChange={(event) => {
-                          updateOrderField(order.id, { paymentStatus: event.target.value })
-                          setNotice(`Order #${order.id} payment marked as ${event.target.value}.`)
-                        }}
-                      >
-                        {PAYMENT_STATUSES.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>
-                      <select
-                        className={`admin-inline-select ${orderStatusClass(order.status)}`}
-                        value={order.status}
-                        aria-label={`Order status for order ${order.id}`}
-                        onChange={(event) => {
-                          updateOrderField(order.id, { status: event.target.value })
-                          setNotice(`Order #${order.id} status updated to ${event.target.value}.`)
-                        }}
-                      >
-                        {ORDER_STATUSES.map((status) => (
-                          <option key={status} value={status}>
-                            {status}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>
-                      <div className="admin-actions">
-                        <button
-                          type="button"
-                          className="ghost small"
-                          onClick={() => setSelectedOrder(order)}
-                        >
-                          Details
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost small admin-action-danger"
-                          onClick={() => setDeleteTarget(order)}
-                        >
-                          Delete
-                        </button>
-                      </div>
+              </thead>
+              <tbody>
+                {filteredOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="admin-table-empty">
+                      No orders match your current filters.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ) : (
+                  filteredOrders.map((order) => (
+                    <tr key={order.id}>
+                      <td>
+                        <strong className="admin-mono">#{order.id}</strong>
+                        <div className="admin-subtext">{order.date}</div>
+                      </td>
+                      <td>
+                        <strong>{order.customer}</strong>
+                        <div className="admin-subtext">{order.contactNumber || order.email}</div>
+                      </td>
+                      <td>
+                        <div>{order.itemName}</div>
+                        <div className="admin-subtext">Qty: {order.quantity}</div>
+                      </td>
+                      <td className="admin-mono">
+                        {formatCurrency(order.total, settings.currency)}
+                      </td>
+                      <td>
+                        <select
+                          className={`admin-inline-select ${paymentStatusClass(order.paymentStatus)}`}
+                          value={order.paymentStatus}
+                          aria-label={`Payment status for order ${order.id}`}
+                          onChange={(event) =>
+                            handleUpdateOrder(
+                              order.id,
+                              { paymentStatus: event.target.value },
+                              `Order #${order.id} payment marked as ${event.target.value}.`
+                            )
+                          }
+                        >
+                          {PAYMENT_STATUSES.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <select
+                          className={`admin-inline-select ${orderStatusClass(order.status)}`}
+                          value={order.status}
+                          aria-label={`Order status for order ${order.id}`}
+                          onChange={(event) =>
+                            handleUpdateOrder(
+                              order.id,
+                              { status: event.target.value },
+                              `Order #${order.id} status updated to ${event.target.value}.`
+                            )
+                          }
+                        >
+                          {ORDER_STATUSES.map((status) => (
+                            <option key={status} value={status}>
+                              {status}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <div className="admin-actions">
+                          <button
+                            type="button"
+                            className="ghost small"
+                            onClick={() => setSelectedOrder(order)}
+                          >
+                            Details
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost small admin-action-danger"
+                            onClick={() => setDeleteTarget(order)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <AdminModal
@@ -444,8 +517,26 @@ function AdminOrdersPage() {
             <button type="button" className="ghost" onClick={() => window.print()}>
               Print Invoice
             </button>
-            <button type="button" className="primary" onClick={() => setSelectedOrder(null)}>
-              Done
+            <button
+              type="button"
+              className="primary"
+              onClick={async () => {
+                if (selectedOrder) {
+                  await handleUpdateOrder(
+                    selectedOrder.id,
+                    {
+                      status: selectedOrder.status,
+                      paymentStatus: selectedOrder.paymentStatus,
+                      shippingAddress: selectedOrder.shippingAddress,
+                      notes: selectedOrder.notes
+                    },
+                    `Saved updates for order #${selectedOrder.id}.`
+                  )
+                }
+                setSelectedOrder(null)
+              }}
+            >
+              Save &amp; Close
             </button>
           </>
         }
@@ -454,15 +545,21 @@ function AdminOrdersPage() {
           <div className="admin-detail-grid">
             <div className="admin-detail-box">
               <h3>Customer</h3>
-              <p><strong>{selectedOrder.customer}</strong></p>
+              <p>
+                <strong>{selectedOrder.customer}</strong>
+              </p>
               <p>{selectedOrder.email || 'No email recorded'}</p>
               <p>{selectedOrder.contactNumber || 'No phone recorded'}</p>
-              <p className="admin-subtext">{selectedOrder.shippingAddress || 'No shipping address'}</p>
+              <p className="admin-subtext">
+                {selectedOrder.shippingAddress || 'No shipping address'}
+              </p>
             </div>
             <div className="admin-detail-box">
               <h3>Summary</h3>
               <p>{selectedOrder.itemName}</p>
-              <p>Quantity: <strong>{selectedOrder.quantity}</strong></p>
+              <p>
+                Quantity: <strong>{selectedOrder.quantity}</strong>
+              </p>
               <p>
                 Total:{' '}
                 <strong className="admin-mono">
@@ -478,7 +575,7 @@ function AdminOrdersPage() {
                   <select
                     value={selectedOrder.status}
                     onChange={(event) =>
-                      updateOrderField(selectedOrder.id, { status: event.target.value })
+                      setSelectedOrder((cur) => ({ ...cur, status: event.target.value }))
                     }
                   >
                     {ORDER_STATUSES.map((s) => (
@@ -493,7 +590,7 @@ function AdminOrdersPage() {
                   <select
                     value={selectedOrder.paymentStatus}
                     onChange={(event) =>
-                      updateOrderField(selectedOrder.id, { paymentStatus: event.target.value })
+                      setSelectedOrder((cur) => ({ ...cur, paymentStatus: event.target.value }))
                     }
                   >
                     {PAYMENT_STATUSES.map((p) => (
@@ -509,7 +606,7 @@ function AdminOrdersPage() {
                 <input
                   value={selectedOrder.shippingAddress}
                   onChange={(event) =>
-                    updateOrderField(selectedOrder.id, { shippingAddress: event.target.value })
+                    setSelectedOrder((cur) => ({ ...cur, shippingAddress: event.target.value }))
                   }
                 />
               </label>
@@ -519,7 +616,7 @@ function AdminOrdersPage() {
                   rows="3"
                   value={selectedOrder.notes}
                   onChange={(event) =>
-                    updateOrderField(selectedOrder.id, { notes: event.target.value })
+                    setSelectedOrder((cur) => ({ ...cur, notes: event.target.value }))
                   }
                   placeholder="Courier tracking, packing instructions, etc."
                 />
@@ -533,14 +630,19 @@ function AdminOrdersPage() {
         open={createOpen}
         title="Create Manual Order"
         subtitle="Record a phone, walk-in, or WhatsApp order."
-        onClose={() => setCreateOpen(false)}
+        onClose={() => !saving && setCreateOpen(false)}
         footer={
           <>
-            <button type="button" className="ghost" onClick={() => setCreateOpen(false)}>
+            <button
+              type="button"
+              className="ghost"
+              disabled={saving}
+              onClick={() => setCreateOpen(false)}
+            >
               Cancel
             </button>
-            <button type="submit" form="create-order-form" className="primary">
-              Create Order
+            <button type="submit" form="create-order-form" className="primary" disabled={saving}>
+              {saving ? 'Creating...' : 'Create Order'}
             </button>
           </>
         }
@@ -672,9 +774,9 @@ function AdminOrdersPage() {
         open={Boolean(deleteTarget)}
         title="Delete order"
         message={`Are you sure you want to delete order #${deleteTarget?.id} for ${deleteTarget?.customer}?`}
-        confirmLabel="Delete order"
+        confirmLabel={saving ? 'Deleting...' : 'Delete order'}
         onConfirm={handleDeleteOrder}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => !saving && setDeleteTarget(null)}
       />
     </AdminLayout>
   )

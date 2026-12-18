@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import AdminLayout from '../components/AdminLayout'
 import AdminModal, { ConfirmDialog } from '../components/AdminModal'
-import { PRODUCT_CATEGORIES, initialProducts } from '../data/adminSeed'
+import { DEFAULT_STORE_SETTINGS, PRODUCT_CATEGORIES } from '../data/adminSeed'
 import {
-  computeStockStatus,
+  createProduct,
+  deleteProduct,
   exportToCsv,
+  fetchProducts,
+  fetchStoreSettings,
   formatCurrency,
-  loadAdminProducts,
-  loadAdminSettings,
-  saveAdminProducts
+  subscribeToTable,
+  updateProduct
 } from '../data/adminStore'
 
 function emptyProductForm(defaultThreshold = 5) {
@@ -32,8 +33,12 @@ function stockPillClass(status) {
 }
 
 function AdminProductsPage() {
-  const settings = useMemo(() => loadAdminSettings(), [])
-  const [products, setProducts] = useState(() => loadAdminProducts(initialProducts))
+  const [settings, setSettings] = useState(DEFAULT_STORE_SETTINGS)
+  const [products, setProducts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('All')
   const [stockFilter, setStockFilter] = useState('All')
@@ -41,17 +46,35 @@ function AdminProductsPage() {
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState(null)
-  const [form, setForm] = useState(() => emptyProductForm(settings.defaultLowStockThreshold))
+  const [form, setForm] = useState(() => emptyProductForm(DEFAULT_STORE_SETTINGS.defaultLowStockThreshold))
   const [formError, setFormError] = useState('')
 
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [notice, setNotice] = useState('')
 
-  const isAuthenticated = useMemo(() => localStorage.getItem('admin-auth') === 'true', [])
+  const loadData = useCallback(async () => {
+    try {
+      const [prodData, setData] = await Promise.all([fetchProducts(), fetchStoreSettings()])
+      setProducts(prodData)
+      setSettings(setData)
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Failed to load products from database.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    saveAdminProducts(products)
-  }, [products])
+    const timer = setTimeout(() => {
+      loadData()
+    }, 0)
+    const unsub = subscribeToTable('products', loadData)
+    return () => {
+      clearTimeout(timer)
+      unsub()
+    }
+  }, [loadData])
 
   const stats = useMemo(() => {
     const inStock = products.filter((p) => p.stockStatus === 'In stock').length
@@ -94,10 +117,6 @@ function AdminProductsPage() {
     })
   }, [products, search, categoryFilter, stockFilter, sortBy])
 
-  if (!isAuthenticated) {
-    return <Navigate to="/admin" replace />
-  }
-
   const openCreateModal = () => {
     setEditingProduct(null)
     setForm(emptyProductForm(settings.defaultLowStockThreshold))
@@ -126,7 +145,7 @@ function AdminProductsPage() {
     setFormError('')
   }
 
-  const handleSaveProduct = (event) => {
+  const handleSaveProduct = async (event) => {
     event.preventDefault()
 
     const name = form.name.trim()
@@ -144,14 +163,6 @@ function AdminProductsPage() {
       return
     }
 
-    const duplicateSku = products.some(
-      (p) => p.sku.toLowerCase() === sku.toLowerCase() && p.id !== editingProduct?.id
-    )
-    if (duplicateSku) {
-      setFormError(`SKU "${sku}" is already used by another product.`)
-      return
-    }
-
     const payload = {
       name,
       sku,
@@ -159,57 +170,78 @@ function AdminProductsPage() {
       price,
       stock,
       lowStockThreshold,
-      stockStatus: computeStockStatus(stock, lowStockThreshold),
       imageUrl:
         form.imageUrl.trim() ||
         `https://placehold.co/120x120/png?text=${encodeURIComponent(name.slice(0, 8))}`,
       description: form.description.trim()
     }
 
-    if (editingProduct) {
-      setProducts((current) =>
-        current.map((p) => (p.id === editingProduct.id ? { ...p, ...payload } : p))
-      )
-      setNotice(`Updated "${name}" successfully.`)
-    } else {
-      setProducts((current) => [{ id: Date.now(), ...payload }, ...current])
-      setNotice(`Added "${name}" to the catalog.`)
+    setSaving(true)
+    setFormError('')
+    try {
+      if (editingProduct) {
+        const updated = await updateProduct(editingProduct.id, payload)
+        setProducts((current) => current.map((p) => (p.id === updated.id ? updated : p)))
+        setNotice(`Updated "${updated.name}" in the database.`)
+      } else {
+        const created = await createProduct(payload)
+        setProducts((current) => [created, ...current])
+        setNotice(`Added "${created.name}" to the live catalog.`)
+      }
+      setModalOpen(false)
+      setEditingProduct(null)
+    } catch (err) {
+      setFormError(err.message || 'Unable to save product.')
+    } finally {
+      setSaving(false)
     }
-
-    setModalOpen(false)
-    setEditingProduct(null)
   }
 
-  const handleAdjustStock = (productId, delta) => {
-    setProducts((current) =>
-      current.map((product) => {
-        if (product.id !== productId) return product
-        const nextStock = Math.max(0, Number(product.stock || 0) + delta)
-        return {
-          ...product,
-          stock: nextStock,
-          stockStatus: computeStockStatus(nextStock, product.lowStockThreshold)
-        }
+  const handleAdjustStock = async (product, delta) => {
+    const nextStock = Math.max(0, Number(product.stock || 0) + delta)
+    setError('')
+    try {
+      const updated = await updateProduct(product.id, { stock: nextStock })
+      setProducts((current) => current.map((p) => (p.id === updated.id ? updated : p)))
+    } catch (err) {
+      setError(err.message || 'Failed to update stock quantity.')
+    }
+  }
+
+  const handleDuplicate = async (product) => {
+    setError('')
+    try {
+      const created = await createProduct({
+        name: `${product.name} (Copy)`,
+        sku: `${product.sku}-${String(Date.now()).slice(-4)}`,
+        category: product.category,
+        price: product.price,
+        stock: product.stock,
+        lowStockThreshold: product.lowStockThreshold,
+        imageUrl: product.imageUrl,
+        description: product.description
       })
-    )
-  }
-
-  const handleDuplicate = (product) => {
-    const copy = {
-      ...product,
-      id: Date.now(),
-      name: `${product.name} (Copy)`,
-      sku: `${product.sku}-${String(Date.now()).slice(-3)}`
+      setProducts((current) => [created, ...current])
+      setNotice(`Duplicated "${product.name}".`)
+    } catch (err) {
+      setError(err.message || 'Failed to duplicate product.')
     }
-    setProducts((current) => [copy, ...current])
-    setNotice(`Duplicated "${product.name}".`)
   }
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteTarget) return
-    setProducts((current) => current.filter((p) => p.id !== deleteTarget.id))
-    setNotice(`Deleted "${deleteTarget.name}".`)
-    setDeleteTarget(null)
+    setSaving(true)
+    setError('')
+    try {
+      await deleteProduct(deleteTarget.id)
+      setProducts((current) => current.filter((p) => p.id !== deleteTarget.id))
+      setNotice(`Deleted "${deleteTarget.name}" from the database.`)
+      setDeleteTarget(null)
+    } catch (err) {
+      setError(err.message || 'Failed to delete product.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleExport = () => {
@@ -242,14 +274,14 @@ function AdminProductsPage() {
     <AdminLayout
       eyebrow="Catalog & Stock"
       title="Products & Inventory"
-      subtitle="Full CRUD catalog management, stock quantities, low-stock alerts, and CSV export."
-      lowStockCount={stats.lowStock + stats.outOfStock}
+      subtitle="Online database catalog — updates sync live to every browser and device."
+      lowStockCount={settings.lowStockAlerts !== false ? stats.lowStock + stats.outOfStock : 0}
       actions={
         <>
-          <button type="button" className="ghost" onClick={handleExport}>
+          <button type="button" className="ghost" onClick={handleExport} disabled={loading}>
             Export CSV
           </button>
-          <button type="button" className="primary" onClick={openCreateModal}>
+          <button type="button" className="primary" onClick={openCreateModal} disabled={loading}>
             + Add Product
           </button>
         </>
@@ -281,6 +313,15 @@ function AdminProductsPage() {
           <span className="admin-stat-meta">Retail stock valuation</span>
         </article>
       </section>
+
+      {error && (
+        <div className="admin-error">
+          <span>{error}</span>
+          <button type="button" className="admin-text-link" onClick={loadData}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div className="admin-success">
@@ -338,104 +379,111 @@ function AdminProductsPage() {
           </select>
         </div>
 
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Category</th>
-                <th>Price</th>
-                <th>Inventory</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredProducts.length === 0 ? (
+        {loading ? (
+          <div className="admin-loading-state">
+            <div className="admin-spinner" aria-hidden="true" />
+            <p>Loading products from database...</p>
+          </div>
+        ) : (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
                 <tr>
-                  <td colSpan="6" className="admin-table-empty">
-                    No products match your filters.{' '}
-                    <button type="button" className="admin-text-link" onClick={clearFilters}>
-                      Clear filters
-                    </button>
-                  </td>
+                  <th>Product</th>
+                  <th>Category</th>
+                  <th>Price</th>
+                  <th>Inventory</th>
+                  <th>Status</th>
+                  <th>Actions</th>
                 </tr>
-              ) : (
-                filteredProducts.map((product) => (
-                  <tr key={product.id}>
-                    <td>
-                      <div className="admin-product-cell">
-                        <img
-                          src={product.imageUrl || 'https://placehold.co/48x48/png?text=Item'}
-                          alt={product.name}
-                          className="admin-product-thumb"
-                        />
-                        <div>
-                          <strong>{product.name}</strong>
-                          <div className="admin-subtext admin-mono">{product.sku}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>{product.category}</td>
-                    <td className="admin-mono">
-                      {formatCurrency(product.price, settings.currency)}
-                    </td>
-                    <td>
-                      <div className="admin-qty-stepper">
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustStock(product.id, -1)}
-                          aria-label={`Decrease stock for ${product.name}`}
-                          disabled={product.stock <= 0}
-                        >
-                          −
-                        </button>
-                        <span className="admin-mono">{product.stock}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustStock(product.id, 1)}
-                          aria-label={`Increase stock for ${product.name}`}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`admin-pill ${stockPillClass(product.stockStatus)}`}>
-                        {product.stockStatus}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="admin-actions">
-                        <button
-                          type="button"
-                          className="ghost small"
-                          onClick={() => openEditModal(product)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost small"
-                          onClick={() => handleDuplicate(product)}
-                        >
-                          Duplicate
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost small admin-action-danger"
-                          onClick={() => setDeleteTarget(product)}
-                        >
-                          Delete
-                        </button>
-                      </div>
+              </thead>
+              <tbody>
+                {filteredProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan="6" className="admin-table-empty">
+                      No products match your filters.{' '}
+                      <button type="button" className="admin-text-link" onClick={clearFilters}>
+                        Clear filters
+                      </button>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ) : (
+                  filteredProducts.map((product) => (
+                    <tr key={product.id}>
+                      <td>
+                        <div className="admin-product-cell">
+                          <img
+                            src={product.imageUrl || 'https://placehold.co/48x48/png?text=Item'}
+                            alt={product.name}
+                            className="admin-product-thumb"
+                          />
+                          <div>
+                            <strong>{product.name}</strong>
+                            <div className="admin-subtext admin-mono">{product.sku}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>{product.category}</td>
+                      <td className="admin-mono">
+                        {formatCurrency(product.price, settings.currency)}
+                      </td>
+                      <td>
+                        <div className="admin-qty-stepper">
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustStock(product, -1)}
+                            aria-label={`Decrease stock for ${product.name}`}
+                            disabled={product.stock <= 0}
+                          >
+                            −
+                          </button>
+                          <span className="admin-mono">{product.stock}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustStock(product, 1)}
+                            aria-label={`Increase stock for ${product.name}`}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`admin-pill ${stockPillClass(product.stockStatus)}`}>
+                          {product.stockStatus}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="admin-actions">
+                          <button
+                            type="button"
+                            className="ghost small"
+                            onClick={() => openEditModal(product)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost small"
+                            onClick={() => handleDuplicate(product)}
+                          >
+                            Duplicate
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost small admin-action-danger"
+                            onClick={() => setDeleteTarget(product)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <AdminModal
@@ -446,14 +494,19 @@ function AdminProductsPage() {
             ? `Update details and inventory for ${editingProduct.sku}.`
             : 'Add a new item to the Eltronics store catalog.'
         }
-        onClose={() => setModalOpen(false)}
+        onClose={() => !saving && setModalOpen(false)}
         footer={
           <>
-            <button type="button" className="ghost" onClick={() => setModalOpen(false)}>
+            <button
+              type="button"
+              className="ghost"
+              disabled={saving}
+              onClick={() => setModalOpen(false)}
+            >
               Cancel
             </button>
-            <button type="submit" form="product-form" className="primary">
-              {editingProduct ? 'Save Changes' : 'Create Product'}
+            <button type="submit" form="product-form" className="primary" disabled={saving}>
+              {saving ? 'Saving...' : editingProduct ? 'Save Changes' : 'Create Product'}
             </button>
           </>
         }
@@ -553,9 +606,9 @@ function AdminProductsPage() {
         open={Boolean(deleteTarget)}
         title="Delete product"
         message={`Are you sure you want to permanently remove "${deleteTarget?.name}" (${deleteTarget?.sku}) from your inventory?`}
-        confirmLabel="Delete product"
+        confirmLabel={saving ? 'Deleting...' : 'Delete product'}
         onConfirm={confirmDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => !saving && setDeleteTarget(null)}
       />
     </AdminLayout>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import './App.css'
 import productBoard from './assets/product-board.svg'
@@ -10,11 +10,13 @@ import productPower from './assets/product-power.svg'
 import Header from './components/Header'
 import Footer from './components/Footer'
 import AdminModal from './components/AdminModal'
+import { DEFAULT_STORE_SETTINGS } from './data/adminSeed'
+import { isSupabaseConfigured } from './lib/supabaseClient'
 import {
-  PRODUCTS_STORAGE_KEY,
+  fetchProducts,
+  fetchStoreSettings,
   formatCurrency,
-  loadAdminProducts,
-  loadAdminSettings
+  subscribeToTable
 } from './data/adminStore'
 
 const CATEGORIES = [
@@ -102,8 +104,10 @@ function stockBadgeClass(status) {
 }
 
 function App() {
-  const [products, setProducts] = useState(() => loadAdminProducts())
-  const [settings, setSettings] = useState(() => loadAdminSettings())
+  const [products, setProducts] = useState([])
+  const [settings, setSettings] = useState(DEFAULT_STORE_SETTINGS)
+  const [catalogLoading, setCatalogLoading] = useState(isSupabaseConfigured)
+  const [catalogError, setCatalogError] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('All Categories')
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState('newest')
@@ -120,26 +124,37 @@ function App() {
     return () => clearInterval(interval)
   }, [])
 
-  // Keep storefront synced with products added/edited/deleted in the Admin Panel
-  useEffect(() => {
-    const syncStore = () => {
-      setProducts(loadAdminProducts())
-      setSettings(loadAdminSettings())
+  const loadCatalog = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      return
     }
-
-    const handleStorage = (event) => {
-      if (!event.key || event.key === PRODUCTS_STORAGE_KEY) {
-        syncStore()
-      }
-    }
-
-    window.addEventListener('storage', handleStorage)
-    window.addEventListener('focus', syncStore)
-    return () => {
-      window.removeEventListener('storage', handleStorage)
-      window.removeEventListener('focus', syncStore)
+    try {
+      const [prodData, setData] = await Promise.all([fetchProducts(), fetchStoreSettings()])
+      setProducts(prodData)
+      setSettings(setData)
+      setCatalogError('')
+    } catch (err) {
+      setCatalogError(err.message || 'Unable to load products from the online database.')
+    } finally {
+      setCatalogLoading(false)
     }
   }, [])
+
+  // Keep storefront synced with the shared online database across all browsers/devices
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadCatalog()
+    }, 0)
+    const unsubProducts = subscribeToTable('products', loadCatalog)
+    const unsubSettings = subscribeToTable('store_settings', loadCatalog)
+    window.addEventListener('focus', loadCatalog)
+    return () => {
+      clearTimeout(timer)
+      unsubProducts()
+      unsubSettings()
+      window.removeEventListener('focus', loadCatalog)
+    }
+  }, [loadCatalog])
 
   useEffect(() => {
     if (!cartToast) return undefined
@@ -367,7 +382,30 @@ function App() {
           </div>
         </div>
 
-        {filteredProducts.length === 0 ? (
+        {!isSupabaseConfigured ? (
+          <div className="store-empty">
+            <h3>Online database not configured</h3>
+            <p>
+              Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in your{' '}
+              <code>.env</code> file (or GitHub Actions secrets for deployment) and rebuild.
+            </p>
+          </div>
+        ) : catalogError ? (
+          <div className="store-empty">
+            <h3>Unable to load products</h3>
+            <p>{catalogError}</p>
+            <div>
+              <button type="button" className="primary small-button" onClick={loadCatalog}>
+                Retry
+              </button>
+            </div>
+          </div>
+        ) : catalogLoading ? (
+          <div className="store-empty">
+            <div className="admin-spinner" aria-hidden="true" style={{ margin: '0 auto' }} />
+            <p>Loading live product catalog...</p>
+          </div>
+        ) : filteredProducts.length === 0 ? (
           <div className="store-empty">
             <h3>No products found</h3>
             <p>

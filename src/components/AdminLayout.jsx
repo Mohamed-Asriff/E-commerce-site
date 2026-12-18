@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import logo from '../assets/logo eltronics.jpeg'
-import { adminCredentials } from '../data/adminSeed'
-import { loadAdminOrders, loadAdminProducts, loadAdminSettings } from '../data/adminStore'
+import { useAuth } from '../contexts/AuthContext'
+import { fetchAdminNavCounts } from '../data/adminStore'
 
 function Icon({ name }) {
   const common = {
@@ -98,32 +98,35 @@ function AdminLayout({
   pendingOrdersCount
 }) {
   const navigate = useNavigate()
+  const { user, signOut } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [fetchedCounts, setFetchedCounts] = useState({ lowStock: 0, pending: 0 })
 
-  const badges = useMemo(() => {
-    const settings = loadAdminSettings()
-    const computedLowStock =
-      lowStockCount !== undefined
-        ? lowStockCount
-        : loadAdminProducts().filter(
-            (p) => p.stockStatus === 'Low stock' || p.stockStatus === 'Out of stock'
-          ).length
-    const computedPending =
-      pendingOrdersCount !== undefined
-        ? pendingOrdersCount
-        : loadAdminOrders().filter((o) => o.status === 'Pending' || o.status === 'Processing')
-            .length
-
-    return {
-      lowStock: settings.lowStockAlerts !== false ? computedLowStock : 0,
-      pending: settings.orderAlerts !== false ? computedPending : 0
+  useEffect(() => {
+    if (lowStockCount !== undefined && pendingOrdersCount !== undefined) {
+      return undefined
+    }
+    let mounted = true
+    fetchAdminNavCounts().then((counts) => {
+      if (mounted) setFetchedCounts(counts)
+    })
+    return () => {
+      mounted = false
     }
   }, [lowStockCount, pendingOrdersCount])
 
-  const handleLogout = () => {
-    localStorage.removeItem('admin-auth')
+  const badges = {
+    lowStock: lowStockCount !== undefined ? lowStockCount : fetchedCounts.lowStock,
+    pending: pendingOrdersCount !== undefined ? pendingOrdersCount : fetchedCounts.pending
+  }
+
+  const handleLogout = async () => {
+    await signOut()
     navigate('/', { replace: true })
   }
+
+  const adminEmail = user?.email || 'admin'
+  const avatarLabel = adminEmail.slice(0, 2).toUpperCase()
 
   const navItems = [
     { to: '/admin/dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -199,10 +202,10 @@ function AdminLayout({
 
         <div className="admin-sidebar-footer">
           <div className="admin-profile-card">
-            <div className="admin-avatar">EA</div>
+            <div className="admin-avatar">{avatarLabel}</div>
             <div className="admin-profile-meta">
               <strong>Store Admin</strong>
-              <span title={adminCredentials.email}>{adminCredentials.email}</span>
+              <span title={adminEmail}>{adminEmail}</span>
             </div>
           </div>
 

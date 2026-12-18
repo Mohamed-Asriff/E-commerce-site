@@ -2560,3 +2560,40 @@
     grid-template-columns: 44px minmax(0, 1fr);
   }
 }
+
+.admin-auth-loading,
+.admin-loading-state {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 40px 24px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.admin-auth-loading {
+  min-height: 100svh;
+}
+
+.admin-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: adminSpin 0.7s linear infinite;
+}
+
+.admin-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@keyframes adminSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
