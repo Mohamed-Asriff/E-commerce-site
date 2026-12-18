@@ -1,18 +1,38 @@
 import { Link } from 'react-router-dom'
+import logo from '../assets/logo eltronics.jpeg'
 
 const navLinks = ['Bundle Deals', 'Choice', 'SuperDeals', 'Business', 'Robotics', 'Appliances']
 
-function Header() {
+function Header({
+  searchQuery = '',
+  onSearchChange,
+  onSearchSubmit,
+  cartCount = 0,
+  onCartClick,
+  onAllCategoriesClick
+}) {
+  const handleFormSubmit = (event) => {
+    event.preventDefault()
+    onSearchSubmit?.()
+  }
+
   return (
     <header className="site-header">
       <div className="header">
         <div className="logo">
-          <span className="logo-mark" aria-hidden="true" />
-          Eltronic
+          <span className="logo-mark">
+            <img src={logo} alt="Eltronics logo" />
+          </span>
+          Eltronics
         </div>
-        <div className="search">
-          <input type="text" placeholder="Search for components, boards, and tools..." />
-          <button type="button" className="primary">
+        <form className="search" onSubmit={handleFormSubmit}>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(event) => onSearchChange?.(event.target.value)}
+            placeholder="Search for components, boards, and tools..."
+          />
+          <button type="submit" className="primary">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="16"
@@ -29,7 +49,7 @@ function Header() {
             </svg>
             <span>Search</span>
           </button>
-        </div>
+        </form>
         <div className="header-actions">
           <button type="button" className="ghost">
             EN / LKR
@@ -37,7 +57,7 @@ function Header() {
           <Link to="/admin" className="ghost ghost-link">
             Sign In
           </Link>
-          <button type="button" className="cart">
+          <button type="button" className="cart" onClick={onCartClick}>
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="16"
@@ -54,13 +74,17 @@ function Header() {
               <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
             </svg>
             <span>Cart</span>
-            <span className="badge">3</span>
+            <span className="badge">{cartCount}</span>
           </button>
         </div>
       </div>
 
       <nav className="nav-row">
-        <button type="button" className="nav-link nav-pill">
+        <button
+          type="button"
+          className="nav-link nav-pill"
+          onClick={onAllCategoriesClick}
+        >
           All Categories
         </button>
         {navLinks.map((link) => (

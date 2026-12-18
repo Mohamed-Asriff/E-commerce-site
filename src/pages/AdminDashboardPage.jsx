@@ -1,0 +1,307 @@
+import { useMemo } from 'react'
+import { Link, Navigate } from 'react-router-dom'
+import AdminLayout from '../components/AdminLayout'
+import { ORDER_STATUSES } from '../data/adminSeed'
+import {
+  formatCurrency,
+  loadAdminCustomers,
+  loadAdminOrders,
+  loadAdminProducts,
+  loadAdminSettings
+} from '../data/adminStore'
+
+function getStatusClass(status) {
+  switch (status) {
+    case 'Delivered':
+    case 'In stock':
+    case 'Active':
+    case 'Paid':
+      return 'admin-pill--success'
+    case 'Shipped':
+    case 'Processing':
+    case 'VIP':
+      return 'admin-pill--info'
+    case 'Pending':
+    case 'Low stock':
+      return 'admin-pill--warn'
+    case 'Cancelled':
+    case 'Out of stock':
+    case 'Blocked':
+    case 'Refunded':
+      return 'admin-pill--danger'
+    default:
+      return 'admin-pill--neutral'
+  }
+}
+
+function AdminDashboardPage() {
+  const isAuthenticated = useMemo(() => localStorage.getItem('admin-auth') === 'true', [])
+  const products = useMemo(() => loadAdminProducts(), [])
+  const orders = useMemo(() => loadAdminOrders(), [])
+  const customers = useMemo(() => loadAdminCustomers(), [])
+  const settings = useMemo(() => loadAdminSettings(), [])
+
+  if (!isAuthenticated) {
+    return <Navigate to="/admin" replace />
+  }
+
+  const activeOrders = orders.filter((order) => order.status !== 'Cancelled')
+  const totalRevenue = activeOrders.reduce((sum, order) => sum + Number(order.total || 0), 0)
+  const pendingOrders = orders.filter(
+    (order) => order.status === 'Pending' || order.status === 'Processing'
+  )
+  const lowStockItems = products.filter(
+    (product) => product.stockStatus === 'Low stock' || product.stockStatus === 'Out of stock'
+  )
+  const outOfStockCount = products.filter((product) => product.stockStatus === 'Out of stock').length
+  const totalInventoryValue = products.reduce(
+    (sum, product) => sum + Number(product.price || 0) * Number(product.stock || 0),
+    0
+  )
+  const activeCustomers = customers.filter((customer) => customer.status === 'Active').length
+  const vipCustomers = customers.filter((customer) => customer.segment === 'VIP').length
+
+  const categoryBreakdown = Object.entries(
+    products.reduce((acc, product) => {
+      acc[product.category] = (acc[product.category] || 0) + 1
+      return acc
+    }, {})
+  ).sort((a, b) => b[1] - a[1])
+
+  const maxCategoryCount = Math.max(1, ...categoryBreakdown.map(([, count]) => count))
+
+  const orderStatusBreakdown = ORDER_STATUSES.map((status) => ({
+    status,
+    count: orders.filter((order) => order.status === status).length
+  }))
+
+  const recentOrders = [...orders]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || Number(b.id) - Number(a.id))
+    .slice(0, 5)
+
+  return (
+    <AdminLayout
+      eyebrow="Overview"
+      title="Dashboard"
+      subtitle={`Store snapshot for ${settings.storeName} — revenue, inventory health, orders, and customers.`}
+      lowStockCount={lowStockItems.length}
+      pendingOrdersCount={pendingOrders.length}
+      actions={
+        <>
+          <Link to="/admin/products" className="ghost ghost-link">
+            Manage Products
+          </Link>
+          <Link to="/admin/orders" className="primary ghost-link">
+            View Orders
+          </Link>
+        </>
+      }
+    >
+      <section className="admin-stats">
+        <article className="admin-stat-card">
+          <div className="admin-stat-label">Total Revenue</div>
+          <strong className="admin-stat-value">
+            {formatCurrency(totalRevenue, settings.currency)}
+          </strong>
+          <span className="admin-stat-meta">
+            Across {activeOrders.length} active orders
+          </span>
+        </article>
+
+        <article className="admin-stat-card">
+          <div className="admin-stat-label">Orders</div>
+          <strong className="admin-stat-value">{orders.length}</strong>
+          <span className="admin-stat-meta">
+            {pendingOrders.length} pending or processing
+          </span>
+        </article>
+
+        <article className="admin-stat-card">
+          <div className="admin-stat-label">Products &amp; Inventory</div>
+          <strong className="admin-stat-value">{products.length}</strong>
+          <span className="admin-stat-meta">
+            {lowStockItems.length} alerts ({outOfStockCount} out of stock)
+          </span>
+        </article>
+
+        <article className="admin-stat-card">
+          <div className="admin-stat-label">Customers</div>
+          <strong className="admin-stat-value">{customers.length}</strong>
+          <span className="admin-stat-meta">
+            {activeCustomers} active · {vipCustomers} VIP
+          </span>
+        </article>
+      </section>
+
+      <section className="admin-grid">
+        <div className="admin-card">
+          <div className="admin-card-head">
+            <div>
+              <h2>Inventory by Category</h2>
+              <p>
+                Total stock value:{' '}
+                <strong>{formatCurrency(totalInventoryValue, settings.currency)}</strong>
+              </p>
+            </div>
+            <Link to="/admin/products" className="admin-text-link">
+              Full catalog →
+            </Link>
+          </div>
+
+          <div className="analytics-bars">
+            {categoryBreakdown.map(([category, count]) => (
+              <div key={category} className="analytics-row">
+                <span>{category}</span>
+                <div className="analytics-track">
+                  <div
+                    className="analytics-fill"
+                    style={{ width: `${Math.round((count / maxCategoryCount) * 100)}%` }}
+                  />
+                </div>
+                <strong>{count}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="admin-card">
+          <div className="admin-card-head">
+            <div>
+              <h2>Order Status Breakdown</h2>
+              <p>Live distribution of all customer orders.</p>
+            </div>
+            <Link to="/admin/orders" className="admin-text-link">
+              Manage orders →
+            </Link>
+          </div>
+
+          <div className="analytics-bars">
+            {orderStatusBreakdown.map(({ status, count }) => (
+              <div key={status} className="analytics-row">
+                <span>
+                  <span className={`admin-pill ${getStatusClass(status)}`}>{status}</span>
+                </span>
+                <div className="analytics-track">
+                  <div
+                    className="analytics-fill"
+                    style={{
+                      width: `${orders.length ? Math.round((count / orders.length) * 100) : 0}%`
+                    }}
+                  />
+                </div>
+                <strong>{count}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="admin-grid">
+        <div className="admin-card">
+          <div className="admin-card-head">
+            <div>
+              <h2>Recent Orders</h2>
+              <p>Latest incoming customer purchases.</p>
+            </div>
+            <Link to="/admin/orders" className="admin-text-link">
+              All orders →
+            </Link>
+          </div>
+
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Total</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentOrders.map((order) => (
+                  <tr key={order.id}>
+                    <td className="admin-mono">#{order.id}</td>
+                    <td>{order.customer}</td>
+                    <td className="admin-mono">
+                      {formatCurrency(order.total, settings.currency)}
+                    </td>
+                    <td>
+                      <span className={`admin-pill ${getStatusClass(order.status)}`}>
+                        {order.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="admin-card">
+          <div className="admin-card-head">
+            <div>
+              <h2>Low Stock Alerts</h2>
+              <p>Items at or below their reorder threshold.</p>
+            </div>
+            <Link to="/admin/products" className="admin-text-link">
+              Restock →
+            </Link>
+          </div>
+
+          {lowStockItems.length === 0 ? (
+            <div className="admin-empty-inline">All products are well stocked.</div>
+          ) : (
+            <div className="admin-alert-list">
+              {lowStockItems.map((product) => (
+                <div key={product.id} className="admin-alert-item">
+                  <div>
+                    <strong>{product.name}</strong>
+                    <div className="admin-subtext">
+                      <span className="admin-mono">{product.sku}</span> · {product.category}
+                    </div>
+                  </div>
+                  <div className="admin-alert-right">
+                    <span className="admin-mono">{product.stock} left</span>
+                    <span className={`admin-pill ${getStatusClass(product.stockStatus)}`}>
+                      {product.stockStatus}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="admin-card">
+        <div className="admin-card-head">
+          <div>
+            <h2>Quick Actions</h2>
+            <p>Jump straight into common store operations.</p>
+          </div>
+        </div>
+        <div className="admin-quick-actions">
+          <Link to="/admin/products" className="admin-quick-tile">
+            <strong>Products &amp; Inventory</strong>
+            <span>Add, edit, restock, duplicate, or export SKUs.</span>
+          </Link>
+          <Link to="/admin/orders" className="admin-quick-tile">
+            <strong>Order Management</strong>
+            <span>Create orders, update fulfillment &amp; print invoices.</span>
+          </Link>
+          <Link to="/admin/customers" className="admin-quick-tile">
+            <strong>Customer Directory</strong>
+            <span>View spend history, segments, notes &amp; status.</span>
+          </Link>
+          <Link to="/admin/settings" className="admin-quick-tile">
+            <strong>Store Settings</strong>
+            <span>Thresholds, backups, contact info &amp; preferences.</span>
+          </Link>
+        </div>
+      </section>
+    </AdminLayout>
+  )
+}
+
+export default AdminDashboardPage

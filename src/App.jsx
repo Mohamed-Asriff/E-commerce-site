@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import './App.css'
-import heroOne from './assets/hero-board.svg'
-import heroTwo from './assets/hero-led.svg'
 import productBoard from './assets/product-board.svg'
 import productSensor from './assets/product-sensor.svg'
 import productLed from './assets/product-led.svg'
@@ -10,257 +9,245 @@ import productDisplay from './assets/product-display.svg'
 import productPower from './assets/product-power.svg'
 import Header from './components/Header'
 import Footer from './components/Footer'
-import { Link } from 'react-router-dom'
+import AdminModal from './components/AdminModal'
+import {
+  PRODUCTS_STORAGE_KEY,
+  formatCurrency,
+  loadAdminProducts,
+  loadAdminSettings
+} from './data/adminStore'
+
+const CATEGORIES = [
+  {
+    title: 'All Categories',
+    subs: ['Best sellers', 'New arrivals', 'Top rated']
+  },
+  {
+    title: 'Arduino Boards',
+    subs: ['Uno', 'Nano', 'Mega', 'Starter kits']
+  },
+  {
+    title: 'ESP Modules',
+    subs: ['ESP8266', 'ESP32', 'ESP32-S3', 'Dev kits']
+  },
+  {
+    title: 'Sensors',
+    subs: ['Temperature', 'Gas', 'Motion', 'Light']
+  },
+  {
+    title: 'LED & Lighting',
+    subs: ['RGB strips', 'Matrices', 'NeoPixels', 'Controllers']
+  },
+  {
+    title: 'Displays',
+    subs: ['OLED', 'TFT', 'LCD', 'Drivers']
+  },
+  {
+    title: 'Motors & Drivers',
+    subs: ['DC motors', 'Steppers', 'H-bridges', 'ESC']
+  },
+  {
+    title: 'Power & Charging',
+    subs: ['LiPo', 'Buck converters', 'USB-C', 'Adapters']
+  },
+  {
+    title: 'Prototyping',
+    subs: ['Breadboards', 'Jumpers', 'Headers', 'Enclosures']
+  },
+  {
+    title: 'Tools & Testers',
+    subs: ['Soldering', 'Multimeters', 'Crimpers', 'Hand tools']
+  }
+]
+
+const HERO_SLIDES = [
+  {
+    eyebrow: 'Welcome Deals',
+    title: 'Shop IoT essentials with marketplace pricing.',
+    body: 'Arduino, ESP, sensors, modules, LED, and power kits in one place.',
+    cta: 'Shop now',
+    image: productBoard
+  },
+  {
+    eyebrow: 'Bundle Offers',
+    title: 'Starter kits that ship with wiring guides.',
+    body: 'Build faster with curated IoT packs and verified components.',
+    cta: 'View bundles',
+    image: productLed
+  }
+]
+
+function getFallbackImage(category) {
+  switch (category) {
+    case 'Arduino Boards':
+    case 'ESP Modules':
+      return productBoard
+    case 'Sensors':
+      return productSensor
+    case 'LED & Lighting':
+      return productLed
+    case 'Motors & Drivers':
+      return productMotor
+    case 'Displays':
+      return productDisplay
+    default:
+      return productPower
+  }
+}
+
+function stockBadgeClass(status) {
+  if (status === 'In stock') return 'store-stock--in'
+  if (status === 'Low stock') return 'store-stock--low'
+  return 'store-stock--out'
+}
 
 function App() {
-  const categories = [
-    {
-      title: 'All Categories',
-      subs: ['Best sellers', 'New arrivals', 'Top rated']
-    },
-    {
-      title: 'Arduino Boards',
-      subs: ['Uno', 'Nano', 'Mega', 'Starter kits']
-    },
-    {
-      title: 'ESP Modules',
-      subs: ['ESP8266', 'ESP32', 'ESP32-S3', 'Dev kits']
-    },
-    {
-      title: 'Sensors',
-      subs: ['Temperature', 'Gas', 'Motion', 'Light']
-    },
-    {
-      title: 'LED & Lighting',
-      subs: ['RGB strips', 'Matrices', 'NeoPixels', 'Controllers']
-    },
-    {
-      title: 'Displays',
-      subs: ['OLED', 'TFT', 'LCD', 'Drivers']
-    },
-    {
-      title: 'Motors & Drivers',
-      subs: ['DC motors', 'Steppers', 'H-bridges', 'ESC']
-    },
-    {
-      title: 'Power & Charging',
-      subs: ['LiPo', 'Buck converters', 'USB-C', 'Adapters']
-    },
-    {
-      title: 'Prototyping',
-      subs: ['Breadboards', 'Jumpers', 'Headers', 'Enclosures']
-    },
-    {
-      title: 'Tools & Testers',
-      subs: ['Soldering', 'Multimeters', 'Crimpers', 'Hand tools']
-    }
-  ]
-
-  const products = [
-    {
-      name: 'DC Motor FF-180SH 2.4-4.5V',
-      price: 'LKR 1,407.48',
-      priceValue: 1407.48,
-      old: 'LKR 1,587.46',
-      off: '-11%',
-      rating: '4.7',
-      sold: '1,184 sold',
-      badge: 'Welcome deal',
-      category: 'Motors & Drivers',
-      image: productMotor
-    },
-    {
-      name: 'RGB LED Strip Lights 5m 10m 20m',
-      price: 'LKR 356.37',
-      priceValue: 356.37,
-      old: 'LKR 1,072.71',
-      off: '-66%',
-      rating: '4.5',
-      sold: '100k+ sold',
-      badge: 'Welcome deal',
-      category: 'LED & Lighting',
-      image: productLed
-    },
-    {
-      name: 'USB Electric Soldering Iron Kit',
-      price: 'LKR 766.74',
-      priceValue: 766.74,
-      old: 'LKR 946.72',
-      off: '-19%',
-      rating: '4.7',
-      sold: '800+ sold',
-      badge: 'Welcome deal',
-      category: 'Tools & Testers',
-      image: productPower
-    },
-    {
-      name: 'RC Boat Motor Control Kit',
-      price: 'LKR 27,178.63',
-      priceValue: 27178.63,
-      old: 'LKR 29,624.65',
-      off: '-7%',
-      rating: '4.2',
-      sold: '6 sold',
-      badge: 'Choice',
-      category: 'Motors & Drivers',
-      image: productMotor
-    },
-    {
-      name: 'Metal USB Flash Drive 128GB',
-      price: 'LKR 481.53',
-      priceValue: 481.53,
-      old: 'LKR 1,293.02',
-      off: '-63%',
-      rating: '4.7',
-      sold: '2,000+ sold',
-      badge: 'Welcome deal',
-      category: 'Power & Charging',
-      image: productPower
-    },
-    {
-      name: 'Mini DC Motor 2.4V 3.2V',
-      price: 'LKR 356.37',
-      priceValue: 356.37,
-      old: 'LKR 506.98',
-      off: '-29%',
-      rating: '4.1',
-      sold: '104 sold',
-      badge: 'Welcome deal',
-      category: 'Motors & Drivers',
-      image: productMotor
-    },
-    {
-      name: 'Brushless Propeller Set',
-      price: 'LKR 2,258.09',
-      priceValue: 2258.09,
-      old: 'LKR 4,876.14',
-      off: '-53%',
-      rating: '4.6',
-      sold: '52 sold',
-      badge: 'Welcome deal',
-      category: 'Motors & Drivers',
-      image: productMotor
-    },
-    {
-      name: 'OLED Display 0.96" I2C',
-      price: 'LKR 799.59',
-      priceValue: 799.59,
-      old: 'LKR 977.99',
-      off: '-18%',
-      rating: '4.7',
-      sold: '100k+ sold',
-      badge: 'Welcome deal',
-      category: 'Displays',
-      image: productDisplay
-    },
-    {
-      name: 'Arduino Uno R4 WiFi',
-      price: 'LKR 9,499.00',
-      priceValue: 9499,
-      old: 'LKR 11,299.00',
-      off: '-16%',
-      rating: '4.9',
-      sold: '3,042 sold',
-      badge: 'Best seller',
-      category: 'Arduino Boards',
-      image: productBoard
-    },
-    {
-      name: 'ESP32-S3 Dev Board USB-C',
-      price: 'LKR 1,799.00',
-      priceValue: 1799,
-      old: 'LKR 2,399.00',
-      off: '-25%',
-      rating: '4.8',
-      sold: '1,120 sold',
-      badge: 'SuperDeal',
-      category: 'ESP Modules',
-      image: productBoard
-    },
-    {
-      name: 'DHT22 Temperature Sensor',
-      price: 'LKR 420.00',
-      priceValue: 420,
-      old: 'LKR 560.00',
-      off: '-25%',
-      rating: '4.6',
-      sold: '5,700 sold',
-      badge: 'Choice',
-      category: 'Sensors',
-      image: productSensor
-    },
-    {
-      name: 'LiPo Battery 3.7V 1000mAh',
-      price: 'LKR 980.00',
-      priceValue: 980,
-      old: 'LKR 1,350.00',
-      off: '-27%',
-      rating: '4.5',
-      sold: '2,010 sold',
-      badge: 'Welcome deal',
-      category: 'Power & Charging',
-      image: productPower
-    }
-  ]
-
-  const heroSlides = [
-    {
-      eyebrow: 'Welcome Deals',
-      title: 'Shop IoT essentials with marketplace pricing.',
-      body: 'Arduino, ESP, sensors, modules, LED, and power kits in one place.',
-      cta: 'Shop now',
-      image: heroOne
-    },
-    {
-      eyebrow: 'Bundle Offers',
-      title: 'Starter kits that ship with wiring guides.',
-      body: 'Build faster with curated IoT packs and verified components.',
-      cta: 'View bundles',
-      image: heroTwo
-    }
-  ]
-
-  const maxAvailablePrice = useMemo(
-    () => Math.max(...products.map((product) => product.priceValue)),
-    [products]
-  )
+  const [products, setProducts] = useState(() => loadAdminProducts())
+  const [settings, setSettings] = useState(() => loadAdminSettings())
   const [selectedCategory, setSelectedCategory] = useState('All Categories')
-  const [priceRange, setPriceRange] = useState([0, maxAvailablePrice])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortBy, setSortBy] = useState('newest')
   const [activeSlide, setActiveSlide] = useState(0)
+  const [cart, setCart] = useState([])
+  const [selectedProduct, setSelectedProduct] = useState(null)
+  const [cartOpen, setCartOpen] = useState(false)
+  const [cartToast, setCartToast] = useState('')
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setActiveSlide((current) => (current + 1) % heroSlides.length)
+      setActiveSlide((current) => (current + 1) % HERO_SLIDES.length)
     }, 5000)
     return () => clearInterval(interval)
-  }, [heroSlides.length])
+  }, [])
+
+  // Keep storefront synced with products added/edited/deleted in the Admin Panel
+  useEffect(() => {
+    const syncStore = () => {
+      setProducts(loadAdminProducts())
+      setSettings(loadAdminSettings())
+    }
+
+    const handleStorage = (event) => {
+      if (!event.key || event.key === PRODUCTS_STORAGE_KEY) {
+        syncStore()
+      }
+    }
+
+    window.addEventListener('storage', handleStorage)
+    window.addEventListener('focus', syncStore)
+    return () => {
+      window.removeEventListener('storage', handleStorage)
+      window.removeEventListener('focus', syncStore)
+    }
+  }, [])
 
   useEffect(() => {
-    setPriceRange([0, maxAvailablePrice])
-  }, [maxAvailablePrice])
+    if (!cartToast) return undefined
+    const timer = setTimeout(() => setCartToast(''), 2600)
+    return () => clearTimeout(timer)
+  }, [cartToast])
 
   const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
+    const query = searchQuery.trim().toLowerCase()
+    const list = products.filter((product) => {
       const matchesCategory =
         selectedCategory === 'All Categories' || product.category === selectedCategory
-      const matchesPrice =
-        product.priceValue >= priceRange[0] && product.priceValue <= priceRange[1]
-      return matchesCategory && matchesPrice
+      const matchesQuery =
+        !query ||
+        product.name.toLowerCase().includes(query) ||
+        product.category.toLowerCase().includes(query) ||
+        (product.description || '').toLowerCase().includes(query)
+      return matchesCategory && matchesQuery
     })
-  }, [priceRange, products, selectedCategory])
+
+    return [...list].sort((a, b) => {
+      switch (sortBy) {
+        case 'price-asc':
+          return Number(a.price) - Number(b.price)
+        case 'price-desc':
+          return Number(b.price) - Number(a.price)
+        case 'name-asc':
+          return a.name.localeCompare(b.name)
+        default:
+          return Number(b.id) - Number(a.id)
+      }
+    })
+  }, [products, selectedCategory, searchQuery, sortBy])
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  )
+  const cartTotal = useMemo(
+    () => cart.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0),
+    [cart]
+  )
+
+  const scrollToProducts = () => {
+    document.getElementById('products')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const handleCategorySelect = (category) => {
+    setSelectedCategory(category)
+    scrollToProducts()
+  }
+
+  const handleAddToCart = (product) => {
+    if (product.stockStatus === 'Out of stock') return
+    setCart((current) => {
+      const existing = current.find((item) => item.id === product.id)
+      if (existing) {
+        return current.map((item) =>
+          item.id === product.id
+            ? { ...item, quantity: Math.min(product.stock || 99, item.quantity + 1) }
+            : item
+        )
+      }
+      return [...current, { ...product, quantity: 1 }]
+    })
+    setCartToast(`Added "${product.name}" to cart.`)
+  }
+
+  const handleUpdateCartQty = (productId, delta) => {
+    setCart((current) =>
+      current
+        .map((item) =>
+          item.id === productId ? { ...item, quantity: item.quantity + delta } : item
+        )
+        .filter((item) => item.quantity > 0)
+    )
+  }
+
+  const handleRemoveCartItem = (productId) => {
+    setCart((current) => current.filter((item) => item.id !== productId))
+  }
+
+  const handleImageError = (category) => (event) => {
+    const fallback = getFallbackImage(category)
+    if (event.currentTarget.src !== fallback) {
+      event.currentTarget.src = fallback
+    }
+  }
 
   return (
     <div className="site">
-      <Header />
+      <Header
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onSearchSubmit={scrollToProducts}
+        cartCount={cartCount}
+        onCartClick={() => setCartOpen(true)}
+        onAllCategoriesClick={() => handleCategorySelect('All Categories')}
+      />
 
       <main className="hero">
         <aside className="category-rail">
           <ul>
-            {categories.map((cat) => (
+            {CATEGORIES.map((cat) => (
               <li
                 key={cat.title}
                 className={selectedCategory === cat.title ? 'active' : ''}
-                onClick={() => setSelectedCategory(cat.title)}
+                onClick={() => handleCategorySelect(cat.title)}
               >
                 <span>{cat.title}</span>
                 <svg
@@ -288,17 +275,17 @@ function App() {
 
         <div className="hero-center">
           <div className="hero-banner">
-            {heroSlides.map((slide, index) => (
+            {HERO_SLIDES.map((slide, index) => (
               <div key={index} className={`hero-slide ${activeSlide === index ? 'active' : ''}`}>
                 <div className="hero-copy">
                   <div className="eyebrow">{slide.eyebrow}</div>
                   <h1>{slide.title}</h1>
                   <p className="subhead">{slide.body}</p>
                   <div className="cta-row">
-                    <button type="button" className="primary">
+                    <button type="button" className="primary" onClick={scrollToProducts}>
                       {slide.cta}
                     </button>
-                    <button type="button" className="ghost">
+                    <button type="button" className="ghost" onClick={scrollToProducts}>
                       Learn more
                     </button>
                   </div>
@@ -309,7 +296,7 @@ function App() {
               </div>
             ))}
             <div className="carousel-controls">
-              {heroSlides.map((_, index) => (
+              {HERO_SLIDES.map((_, index) => (
                 <button
                   key={index}
                   className={`dot ${activeSlide === index ? 'active' : ''}`}
@@ -343,50 +330,256 @@ function App() {
         </aside>
       </main>
 
-      <section className="section">
-        <div className="section-head">
-          <h2>Flash Deals</h2>
-          <p>Grab these offers before they are gone!</p>
-        </div>
-        <div className="product-grid">
-          {products.map((product) => (
-            <div key={product.name} className="product-card">
-              <div className="product-thumb">
-                <img src={product.image} alt={product.name} />
-              </div>
-              {product.badge && <div className="product-badge">{product.badge}</div>}
-              <div className="product-name">{product.name}</div>
-              <div className="price-row">
-                <div className="price">{product.price}</div>
-                <div className="old">{product.old}</div>
-                <div className="off">{product.off}</div>
-              </div>
-              <div className="meta-row">
-                <div className="rating">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="#f59e0b"
-                    stroke="#f59e0b"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-                  </svg>
-                  <span>{product.rating}</span>
-                </div>
-                <div className="sold">{product.sold}</div>
-              </div>
-              <button type="button" className="cart-action">
-                Add to Cart
+      <section className="section store-catalog" id="products">
+        <div className="store-catalog-head">
+          <div>
+            <h2>{selectedCategory === 'All Categories' ? 'Products' : selectedCategory}</h2>
+            <p>
+              Showing {filteredProducts.length} of {products.length} product
+              {products.length === 1 ? '' : 's'} synced from the Eltronics store catalog.
+            </p>
+          </div>
+
+          <div className="store-catalog-controls">
+            {(selectedCategory !== 'All Categories' || searchQuery.trim()) && (
+              <button
+                type="button"
+                className="ghost small"
+                onClick={() => {
+                  setSelectedCategory('All Categories')
+                  setSearchQuery('')
+                }}
+              >
+                Clear filters
               </button>
-            </div>
-          ))}
+            )}
+            <select
+              className="store-sort-select"
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value)}
+              aria-label="Sort products"
+            >
+              <option value="newest">Sort: Newest</option>
+              <option value="price-asc">Sort: Price low to high</option>
+              <option value="price-desc">Sort: Price high to low</option>
+              <option value="name-asc">Sort: Name A–Z</option>
+            </select>
+          </div>
         </div>
+
+        {filteredProducts.length === 0 ? (
+          <div className="store-empty">
+            <h3>No products found</h3>
+            <p>
+              Try a different category or search term, or add products from the{' '}
+              <Link to="/admin/products">Admin Panel</Link>.
+            </p>
+          </div>
+        ) : (
+          <div className="product-grid store-product-grid">
+            {filteredProducts.map((product) => {
+              const isOut = product.stockStatus === 'Out of stock'
+              const imageSrc = product.imageUrl || getFallbackImage(product.category)
+              return (
+                <article key={product.id} className="product-card store-product-card">
+                  <div
+                    className="product-thumb store-product-thumb"
+                    onClick={() => setSelectedProduct(product)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        setSelectedProduct(product)
+                      }
+                    }}
+                  >
+                    <img
+                      src={imageSrc}
+                      alt={product.name}
+                      onError={handleImageError(product.category)}
+                    />
+                  </div>
+
+                  <div className="store-badge-row">
+                    <span className="store-category-pill">{product.category}</span>
+                    <span className={`store-stock-pill ${stockBadgeClass(product.stockStatus)}`}>
+                      {product.stockStatus}
+                    </span>
+                  </div>
+
+                  <div className="store-product-body">
+                    <h3 className="product-name store-product-title">{product.name}</h3>
+                    <p className="store-product-desc">
+                      {product.description || 'Quality electronic component from Eltronics.'}
+                    </p>
+                  </div>
+
+                  <div className="store-price-block">
+                    <div className="price">{formatCurrency(product.price, settings.currency)}</div>
+                    <div className="store-qty-label">
+                      {isOut ? 'Currently unavailable' : `${product.stock} in stock`}
+                    </div>
+                  </div>
+
+                  <div className="store-card-actions">
+                    <button
+                      type="button"
+                      className="ghost small"
+                      onClick={() => setSelectedProduct(product)}
+                    >
+                      Details
+                    </button>
+                    <button
+                      type="button"
+                      className="primary small-button store-add-btn"
+                      disabled={isOut}
+                      onClick={() => handleAddToCart(product)}
+                    >
+                      {isOut ? 'Out of Stock' : 'Add to Cart'}
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
       </section>
+
+      {cartToast && <div className="store-toast">{cartToast}</div>}
+
+      <AdminModal
+        open={Boolean(selectedProduct)}
+        title={selectedProduct?.name || 'Product Details'}
+        subtitle={selectedProduct ? selectedProduct.category : ''}
+        onClose={() => setSelectedProduct(null)}
+        footer={
+          <>
+            <button type="button" className="ghost" onClick={() => setSelectedProduct(null)}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={selectedProduct?.stockStatus === 'Out of stock'}
+              onClick={() => {
+                if (selectedProduct) {
+                  handleAddToCart(selectedProduct)
+                }
+                setSelectedProduct(null)
+              }}
+            >
+              {selectedProduct?.stockStatus === 'Out of stock' ? 'Out of Stock' : 'Add to Cart'}
+            </button>
+          </>
+        }
+      >
+        {selectedProduct && (
+          <div className="store-detail-layout">
+            <div className="store-detail-image">
+              <img
+                src={selectedProduct.imageUrl || getFallbackImage(selectedProduct.category)}
+                alt={selectedProduct.name}
+                onError={handleImageError(selectedProduct.category)}
+              />
+            </div>
+            <div className="store-detail-info">
+              <div className="store-badge-row">
+                <span className="store-category-pill">{selectedProduct.category}</span>
+                <span className={`store-stock-pill ${stockBadgeClass(selectedProduct.stockStatus)}`}>
+                  {selectedProduct.stockStatus}
+                </span>
+              </div>
+              <div className="store-detail-price">
+                {formatCurrency(selectedProduct.price, settings.currency)}
+              </div>
+              <p className="store-detail-desc">
+                {selectedProduct.description || 'Quality electronic component from Eltronics.'}
+              </p>
+              <div className="store-detail-meta">
+                <div>
+                  <span>Category</span>
+                  <strong>{selectedProduct.category}</strong>
+                </div>
+                <div>
+                  <span>Availability</span>
+                  <strong>
+                    {selectedProduct.stockStatus === 'Out of stock'
+                      ? 'Out of stock'
+                      : `${selectedProduct.stock} units available`}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </AdminModal>
+
+      <AdminModal
+        open={cartOpen}
+        title={`Shopping Cart (${cartCount})`}
+        subtitle="Review items before checkout."
+        onClose={() => setCartOpen(false)}
+        footer={
+          <>
+            <button type="button" className="ghost" onClick={() => setCartOpen(false)}>
+              Continue Shopping
+            </button>
+            {cart.length > 0 && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  setCart([])
+                  setCartOpen(false)
+                  setCartToast('Cart cleared. Contact us to complete your order.')
+                }}
+              >
+                Clear Cart
+              </button>
+            )}
+          </>
+        }
+      >
+        {cart.length === 0 ? (
+          <div className="admin-empty-inline">Your cart is empty. Add products to get started.</div>
+        ) : (
+          <div className="store-cart-list">
+            {cart.map((item) => (
+              <div key={item.id} className="store-cart-item">
+                <img
+                  src={item.imageUrl || getFallbackImage(item.category)}
+                  alt={item.name}
+                  onError={handleImageError(item.category)}
+                />
+                <div className="store-cart-meta">
+                  <strong>{item.name}</strong>
+                  <span>{formatCurrency(item.price, settings.currency)}</span>
+                </div>
+                <div className="admin-qty-stepper">
+                  <button type="button" onClick={() => handleUpdateCartQty(item.id, -1)}>
+                    −
+                  </button>
+                  <span>{item.quantity}</span>
+                  <button type="button" onClick={() => handleUpdateCartQty(item.id, 1)}>
+                    +
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="ghost small admin-action-danger"
+                  onClick={() => handleRemoveCartItem(item.id)}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            <div className="store-cart-total">
+              <span>Estimated Total</span>
+              <strong>{formatCurrency(cartTotal, settings.currency)}</strong>
+            </div>
+          </div>
+        )}
+      </AdminModal>
 
       <Footer />
     </div>

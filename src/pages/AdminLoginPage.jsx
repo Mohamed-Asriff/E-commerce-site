@@ -31,7 +31,7 @@ function AdminLoginPage() {
     }
 
     localStorage.setItem('admin-auth', 'true')
-    navigate('/admin/products', { replace: true })
+    navigate('/admin/dashboard', { replace: true })
   }
 
   return (

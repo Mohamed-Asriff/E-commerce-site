@@ -1,3 +1,5 @@
+import logo from '../assets/logo eltronics.jpeg'
+
 const quickLinks = ['Help Center', 'Sell on Store', 'Track Order']
 
 function Footer() {
@@ -14,8 +16,10 @@ function Footer() {
       <div className="footer-content">
         <div className="footer-brand">
           <div className="logo">
-            <span className="logo-mark" aria-hidden="true" />
-            Eltronic
+            <span className="logo-mark">
+              <img src={logo} alt="Eltronics logo" />
+            </span>
+            Eltronics
           </div>
           <p>Your one-stop shop for electronics and IoT.</p>
         </div>
