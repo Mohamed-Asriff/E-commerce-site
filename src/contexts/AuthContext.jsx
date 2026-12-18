@@ -57,6 +57,28 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  const signIn = useCallback(async (email, password) => {
+    if (!supabase) {
+      throw new Error(
+        'Database & auth are not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY first.'
+      )
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Invalid email or password.')
+    }
+
+    const adminStatus = await checkIsAdmin(data.user)
+    setSession(data.session)
+    setIsAdmin(adminStatus)
+    return { user: data.user, isAdmin: adminStatus }
+  }, [])
+
   const signInAdmin = useCallback(async (email, password) => {
     if (!supabase) {
       throw new Error(
@@ -86,23 +108,40 @@ export function AuthProvider({ children }) {
     return data.user
   }, [])
 
-  const signUpCustomer = useCallback(async ({ email, password, fullName }) => {
+  const signUpCustomer = useCallback(async ({ email, password, fullName, phone = '', city = '', address = '' }) => {
     if (!supabase) {
       throw new Error(
         'Database & auth are not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY first.'
       )
     }
 
+    const redirectUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}/signin` : undefined
+
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
       options: {
-        data: { full_name: fullName.trim() }
+        emailRedirectTo: redirectUrl,
+        data: {
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          city: city.trim(),
+          address: address.trim()
+        }
       }
     })
 
     if (error) {
       throw new Error(error.message || 'Unable to create account.')
+    }
+
+    // If Supabase auto-signed-in (when email confirmation is disabled), sign out
+    // so the user is redirected to the Sign In form to log in with their new credentials.
+    if (data?.session) {
+      await supabase.auth.signOut()
+      setSession(null)
+      setIsAdmin(false)
     }
 
     return data
@@ -123,6 +162,7 @@ export function AuthProvider({ children }) {
     isAdmin,
     loading,
     isConfigured: isSupabaseConfigured,
+    signIn,
     signInAdmin,
     signUpCustomer,
     signOut

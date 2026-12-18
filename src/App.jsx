@@ -10,6 +10,7 @@ import productPower from './assets/product-power.svg'
 import Header from './components/Header'
 import Footer from './components/Footer'
 import AdminModal from './components/AdminModal'
+import { useAuth } from './contexts/AuthContext'
 import { DEFAULT_STORE_SETTINGS } from './data/adminSeed'
 import { isSupabaseConfigured } from './lib/supabaseClient'
 import {
@@ -104,6 +105,7 @@ function stockBadgeClass(status) {
 }
 
 function App() {
+  const { isAuthenticated, isAdmin, user, signOut } = useAuth()
   const [products, setProducts] = useState([])
   const [settings, setSettings] = useState(DEFAULT_STORE_SETTINGS)
   const [catalogLoading, setCatalogLoading] = useState(isSupabaseConfigured)
@@ -326,13 +328,31 @@ function App() {
         <aside className="hero-right">
           <div className="side-card">
             <div className="side-label">Your Account</div>
-            <h3>Sign in for the best experience</h3>
-            <Link to="/admin" className="primary ghost-link auth-inline-link">
-              Sign In Securely
-            </Link>
-            <Link to="/create-account" className="ghost ghost-link small">
-              Create an Account
-            </Link>
+            {isAuthenticated ? (
+              <>
+                <h3>
+                  Welcome, {user?.user_metadata?.full_name || user?.email || 'Customer'}
+                </h3>
+                {isAdmin && (
+                  <Link to="/admin/dashboard" className="primary ghost-link auth-inline-link">
+                    Go to Admin Panel
+                  </Link>
+                )}
+                <button type="button" className="ghost small" onClick={signOut}>
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <>
+                <h3>Sign in for the best experience</h3>
+                <Link to="/signin" className="primary ghost-link auth-inline-link">
+                  Sign In Securely
+                </Link>
+                <Link to="/create-account" className="ghost ghost-link small">
+                  Create an Account
+                </Link>
+              </>
+            )}
           </div>
           <div className="side-card dark">
             <div className="side-label">Become a Seller</div>

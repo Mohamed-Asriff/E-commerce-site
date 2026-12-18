@@ -19,7 +19,7 @@ createRoot(document.getElementById('root')).render(
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<App />} />
-          <Route path="/signin" element={<Navigate to="/admin" replace />} />
+          <Route path="/signin" element={<AdminLoginPage />} />
           <Route path="/create-account" element={<CreateAccountPage />} />
           <Route path="/admin" element={<AdminLoginPage />} />
           <Route

@@ -324,7 +324,57 @@ SELECT * FROM (VALUES
 WHERE NOT EXISTS (SELECT 1 FROM public.orders LIMIT 1);
 
 -- =========================================================
--- 7. Grant admin access to your Supabase Auth user
+-- 7. Auto-create customer record when a user registers
+-- =========================================================
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  meta JSONB := COALESCE(NEW.raw_user_meta_data, '{}'::jsonb);
+  derived_name TEXT := COALESCE(
+    NULLIF(TRIM(meta->>'full_name'), ''),
+    SPLIT_PART(COALESCE(NEW.email, ''), '@', 1),
+    'Customer'
+  );
+BEGIN
+  IF NEW.email IS NOT NULL THEN
+    INSERT INTO public.customers (
+      full_name,
+      email,
+      phone,
+      address,
+      city,
+      segment,
+      status,
+      joined_at,
+      notes
+    ) VALUES (
+      derived_name,
+      LOWER(TRIM(NEW.email)),
+      COALESCE(TRIM(meta->>'phone'), ''),
+      COALESCE(TRIM(meta->>'address'), ''),
+      COALESCE(TRIM(meta->>'city'), ''),
+      'New',
+      'Active',
+      CURRENT_DATE,
+      'Registered via storefront sign-up.'
+    )
+    ON CONFLICT (email) DO NOTHING;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
+-- =========================================================
+-- 8. Grant admin access to your Supabase Auth user
 -- =========================================================
 -- First create your admin user in:
 --   Supabase Dashboard -> Authentication -> Users -> Add user

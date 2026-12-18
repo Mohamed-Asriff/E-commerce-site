@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import logo from '../assets/logo eltronics.jpeg'
+import { useAuth } from '../contexts/AuthContext'
 
 const navLinks = ['Bundle Deals', 'Choice', 'SuperDeals', 'Business', 'Robotics', 'Appliances']
 
@@ -11,6 +12,8 @@ function Header({
   onCartClick,
   onAllCategoriesClick
 }) {
+  const { isAuthenticated, isAdmin, user, signOut } = useAuth()
+
   const handleFormSubmit = (event) => {
     event.preventDefault()
     onSearchSubmit?.()
@@ -54,9 +57,27 @@ function Header({
           <button type="button" className="ghost">
             EN / LKR
           </button>
-          <Link to="/admin" className="ghost ghost-link">
-            Sign In
-          </Link>
+          {isAuthenticated ? (
+            <>
+              {isAdmin && (
+                <Link to="/admin/dashboard" className="ghost ghost-link">
+                  Admin Panel
+                </Link>
+              )}
+              <button
+                type="button"
+                className="ghost"
+                onClick={signOut}
+                title={user?.email || 'Signed in'}
+              >
+                Sign Out
+              </button>
+            </>
+          ) : (
+            <Link to="/signin" className="ghost ghost-link">
+              Sign In
+            </Link>
+          )}
           <button type="button" className="cart" onClick={onCartClick}>
             <svg
               xmlns="http://www.w3.org/2000/svg"
