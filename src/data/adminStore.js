@@ -53,10 +53,17 @@ function mapProductFromDb(row) {
   }
 }
 
+function generateInternalCode() {
+  const stamp = Date.now().toString(36).toUpperCase()
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase()
+  return `EL-${stamp}-${rand}`
+}
+
 function mapProductToDb(product) {
+  const rawSku = String(product.sku ?? '').trim().toUpperCase()
   return {
     name: String(product.name ?? '').trim(),
-    sku: String(product.sku ?? '').trim().toUpperCase(),
+    sku: rawSku || generateInternalCode(),
     category: product.category ?? 'Arduino Boards',
     price: Math.max(0, Number(product.price) || 0),
     stock: Math.max(0, Math.round(Number(product.stock) || 0)),

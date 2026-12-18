@@ -317,9 +317,7 @@ function AdminDashboardPage() {
                     <div key={product.id} className="admin-alert-item">
                       <div>
                         <strong>{product.name}</strong>
-                        <div className="admin-subtext">
-                          <span className="admin-mono">{product.sku}</span> · {product.category}
-                        </div>
+                        <div className="admin-subtext">{product.category}</div>
                       </div>
                       <div className="admin-alert-right">
                         <span className="admin-mono">{product.stock} left</span>
@@ -344,7 +342,7 @@ function AdminDashboardPage() {
             <div className="admin-quick-actions">
               <Link to="/admin/products" className="admin-quick-tile">
                 <strong>Products &amp; Inventory</strong>
-                <span>Add, edit, restock, duplicate, or export SKUs.</span>
+                <span>Add, edit, restock, duplicate, or export products.</span>
               </Link>
               <Link to="/admin/orders" className="admin-quick-tile">
                 <strong>Order Management</strong>

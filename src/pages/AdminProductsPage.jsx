@@ -16,7 +16,6 @@ import {
 function emptyProductForm(defaultThreshold = 5) {
   return {
     name: '',
-    sku: '',
     category: PRODUCT_CATEGORIES[0],
     price: '',
     stock: '10',
@@ -94,7 +93,7 @@ function AdminProductsPage() {
       const matchesQuery =
         !query ||
         product.name.toLowerCase().includes(query) ||
-        product.sku.toLowerCase().includes(query) ||
+        product.category.toLowerCase().includes(query) ||
         product.description.toLowerCase().includes(query)
       const matchesCategory = categoryFilter === 'All' || product.category === categoryFilter
       const matchesStock = stockFilter === 'All' || product.stockStatus === stockFilter
@@ -128,7 +127,6 @@ function AdminProductsPage() {
     setEditingProduct(product)
     setForm({
       name: product.name,
-      sku: product.sku,
       category: product.category,
       price: String(product.price),
       stock: String(product.stock),
@@ -149,13 +147,12 @@ function AdminProductsPage() {
     event.preventDefault()
 
     const name = form.name.trim()
-    const sku = form.sku.trim().toUpperCase()
     const price = Number(form.price)
     const stock = Math.max(0, Math.round(Number(form.stock) || 0))
     const lowStockThreshold = Math.max(0, Math.round(Number(form.lowStockThreshold) || 0))
 
-    if (!name || !sku) {
-      setFormError('Product name and SKU are required.')
+    if (!name) {
+      setFormError('Product name is required.')
       return
     }
     if (Number.isNaN(price) || price < 0) {
@@ -165,7 +162,6 @@ function AdminProductsPage() {
 
     const payload = {
       name,
-      sku,
       category: form.category,
       price,
       stock,
@@ -213,7 +209,6 @@ function AdminProductsPage() {
     try {
       const created = await createProduct({
         name: `${product.name} (Copy)`,
-        sku: `${product.sku}-${String(Date.now()).slice(-4)}`,
         category: product.category,
         price: product.price,
         stock: product.stock,
@@ -247,11 +242,10 @@ function AdminProductsPage() {
   const handleExport = () => {
     exportToCsv(
       `eltronics-products-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['ID', 'Name', 'SKU', 'Category', 'Price', 'Stock', 'Low Threshold', 'Status', 'Description'],
+      ['ID', 'Name', 'Category', 'Price', 'Stock', 'Low Threshold', 'Status', 'Description'],
       filteredProducts.map((p) => [
         p.id,
         p.name,
-        p.sku,
         p.category,
         p.price,
         p.stock,
@@ -289,7 +283,7 @@ function AdminProductsPage() {
     >
       <section className="admin-stats">
         <article className="admin-stat-card">
-          <div className="admin-stat-label">Total SKUs</div>
+          <div className="admin-stat-label">Total Products</div>
           <strong className="admin-stat-value">{products.length}</strong>
           <span className="admin-stat-meta">{stats.totalUnits} total units in stock</span>
         </article>
@@ -337,7 +331,7 @@ function AdminProductsPage() {
           <input
             type="search"
             className="admin-search-input"
-            placeholder="Search by product name, SKU, or description..."
+            placeholder="Search by product name, category, or description..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -419,7 +413,6 @@ function AdminProductsPage() {
                           />
                           <div>
                             <strong>{product.name}</strong>
-                            <div className="admin-subtext admin-mono">{product.sku}</div>
                           </div>
                         </div>
                       </td>
@@ -491,7 +484,7 @@ function AdminProductsPage() {
         title={editingProduct ? 'Edit Product' : 'Add New Product'}
         subtitle={
           editingProduct
-            ? `Update details and inventory for ${editingProduct.sku}.`
+            ? `Update details and inventory for ${editingProduct.name}.`
             : 'Add a new item to the Eltronics store catalog.'
         }
         onClose={() => !saving && setModalOpen(false)}
@@ -513,25 +506,16 @@ function AdminProductsPage() {
       >
         <form id="product-form" className="admin-form" onSubmit={handleSaveProduct}>
           {formError && <div className="admin-error">{formError}</div>}
+          <label>
+            Product name *
+            <input
+              required
+              placeholder="e.g. Raspberry Pi 5"
+              value={form.name}
+              onChange={handleFieldChange('name')}
+            />
+          </label>
           <div className="admin-form-grid">
-            <label>
-              Product name *
-              <input
-                required
-                placeholder="e.g. Raspberry Pi 5"
-                value={form.name}
-                onChange={handleFieldChange('name')}
-              />
-            </label>
-            <label>
-              SKU *
-              <input
-                required
-                placeholder="e.g. CC-RPI-005"
-                value={form.sku}
-                onChange={handleFieldChange('sku')}
-              />
-            </label>
             <label>
               Category
               <select value={form.category} onChange={handleFieldChange('category')}>
@@ -605,7 +589,7 @@ function AdminProductsPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete product"
-        message={`Are you sure you want to permanently remove "${deleteTarget?.name}" (${deleteTarget?.sku}) from your inventory?`}
+        message={`Are you sure you want to permanently remove "${deleteTarget?.name}" from your inventory?`}
         confirmLabel={saving ? 'Deleting...' : 'Delete product'}
         onConfirm={confirmDelete}
         onCancel={() => !saving && setDeleteTarget(null)}
