@@ -10,7 +10,6 @@ import productPower from './assets/product-power.svg'
 import Header from './components/Header'
 import Footer from './components/Footer'
 import AdminModal from './components/AdminModal'
-import { useAuth } from './contexts/AuthContext'
 import { DEFAULT_STORE_SETTINGS } from './data/adminSeed'
 import { isSupabaseConfigured } from './lib/supabaseClient'
 import {
@@ -20,64 +19,36 @@ import {
   subscribeToTable
 } from './data/adminStore'
 
-const CATEGORIES = [
-  {
-    title: 'All Categories',
-    subs: ['Best sellers', 'New arrivals', 'Top rated']
-  },
-  {
-    title: 'Arduino Boards',
-    subs: ['Uno', 'Nano', 'Mega', 'Starter kits']
-  },
-  {
-    title: 'ESP Modules',
-    subs: ['ESP8266', 'ESP32', 'ESP32-S3', 'Dev kits']
-  },
-  {
-    title: 'Sensors',
-    subs: ['Temperature', 'Gas', 'Motion', 'Light']
-  },
-  {
-    title: 'LED & Lighting',
-    subs: ['RGB strips', 'Matrices', 'NeoPixels', 'Controllers']
-  },
-  {
-    title: 'Displays',
-    subs: ['OLED', 'TFT', 'LCD', 'Drivers']
-  },
-  {
-    title: 'Motors & Drivers',
-    subs: ['DC motors', 'Steppers', 'H-bridges', 'ESC']
-  },
-  {
-    title: 'Power & Charging',
-    subs: ['LiPo', 'Buck converters', 'USB-C', 'Adapters']
-  },
-  {
-    title: 'Prototyping',
-    subs: ['Breadboards', 'Jumpers', 'Headers', 'Enclosures']
-  },
-  {
-    title: 'Tools & Testers',
-    subs: ['Soldering', 'Multimeters', 'Crimpers', 'Hand tools']
-  }
-]
-
 const HERO_SLIDES = [
   {
-    eyebrow: 'Welcome Deals',
-    title: 'Shop IoT essentials with marketplace pricing.',
-    body: 'Arduino, ESP, sensors, modules, LED, and power kits in one place.',
+    eyebrow: 'DESIGN · WIRE · INNOVATE',
+    title: 'Powering your next electronic build',
+    body: 'Trusted microcontrollers, sensors, and workshop gear for hobbyists, students, and engineers across Sri Lanka.',
     cta: 'Shop now',
     image: productBoard
   },
   {
-    eyebrow: 'Bundle Offers',
-    title: 'Starter kits that ship with wiring guides.',
-    body: 'Build faster with curated IoT packs and verified components.',
-    cta: 'View bundles',
+    eyebrow: 'CURATED IOT & ROBOTICS',
+    title: 'Boards, sensors & modules ready to ship',
+    body: 'Explore Arduino, ESP32, displays, LEDs, and power modules with live stock availability.',
+    cta: 'Browse catalog',
     image: productLed
+  },
+  {
+    eyebrow: 'RELIABLE COMPONENTS',
+    title: 'Precision sensors & motor drivers in stock',
+    body: 'Tested hardware for university labs, prototypes, and production builds.',
+    cta: 'Explore parts',
+    image: productSensor
   }
+]
+
+const POPULAR_CHIPS = [
+  { label: 'Arduino', category: 'Arduino Boards' },
+  { label: 'ESP Modules', category: 'ESP Modules' },
+  { label: 'Sensors', category: 'Sensors' },
+  { label: 'Displays', category: 'Displays' },
+  { label: 'Motors', category: 'Motors & Drivers' }
 ]
 
 function getFallbackImage(category) {
@@ -104,8 +75,14 @@ function stockBadgeClass(status) {
   return 'store-stock--out'
 }
 
+function buildWhatsAppUrl(phone, message) {
+  const digits = String(phone || DEFAULT_STORE_SETTINGS.contactPhone).replace(/\D/g, '')
+  const normalized = digits.startsWith('0') ? `94${digits.slice(1)}` : digits
+  const query = message ? `?text=${encodeURIComponent(message)}` : ''
+  return `https://wa.me/${normalized}${query}`
+}
+
 function App() {
-  const { isAuthenticated, isAdmin, user, signOut } = useAuth()
   const [products, setProducts] = useState([])
   const [settings, setSettings] = useState(DEFAULT_STORE_SETTINGS)
   const [catalogLoading, setCatalogLoading] = useState(isSupabaseConfigured)
@@ -122,7 +99,7 @@ function App() {
   useEffect(() => {
     const interval = setInterval(() => {
       setActiveSlide((current) => (current + 1) % HERO_SLIDES.length)
-    }, 5000)
+    }, 5500)
     return () => clearInterval(interval)
   }, [])
 
@@ -246,6 +223,13 @@ function App() {
     }
   }
 
+  const whatsappUrl = buildWhatsAppUrl(
+    settings.contactPhone,
+    `Hi ${settings.storeName || 'Eltronics'}, I have a question about your products.`
+  )
+
+  const currentSlide = HERO_SLIDES[activeSlide]
+
   return (
     <div className="site">
       <Header
@@ -254,116 +238,155 @@ function App() {
         onSearchSubmit={scrollToProducts}
         cartCount={cartCount}
         onCartClick={() => setCartOpen(true)}
-        onAllCategoriesClick={() => handleCategorySelect('All Categories')}
+        selectedCategory={selectedCategory}
+        onCategorySelect={handleCategorySelect}
+        settings={settings}
       />
 
-      <main className="hero">
-        <aside className="category-rail">
-          <ul>
-            {CATEGORIES.map((cat) => (
-              <li
-                key={cat.title}
-                className={selectedCategory === cat.title ? 'active' : ''}
-                onClick={() => handleCategorySelect(cat.title)}
+      <main className="hero-showcase">
+        <div className="hero-showcase-inner">
+          <div className="hero-showcase-copy">
+            <div className="hero-showcase-eyebrow">{currentSlide.eyebrow}</div>
+            <h1>{currentSlide.title}</h1>
+            <p className="hero-showcase-subhead">{currentSlide.body}</p>
+
+            <div className="hero-showcase-cta">
+              <button type="button" className="hero-cta-primary" onClick={scrollToProducts}>
+                <span>{currentSlide.cta}</span>
+                <span aria-hidden="true">→</span>
+              </button>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="whatsapp-btn"
               >
-                <span>{cat.title}</span>
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
-                  width="14"
-                  height="14"
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  aria-hidden="true"
                 >
-                  <polyline points="9 18 15 12 9 6"></polyline>
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
                 </svg>
-                <div className="submenu">
-                  {cat.subs.map((sub) => (
-                    <span key={sub}>{sub}</span>
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </aside>
+                <span>Message on WhatsApp</span>
+              </a>
+            </div>
 
-        <div className="hero-center">
-          <div className="hero-banner">
-            {HERO_SLIDES.map((slide, index) => (
-              <div key={index} className={`hero-slide ${activeSlide === index ? 'active' : ''}`}>
-                <div className="hero-copy">
-                  <div className="eyebrow">{slide.eyebrow}</div>
-                  <h1>{slide.title}</h1>
-                  <p className="subhead">{slide.body}</p>
-                  <div className="cta-row">
-                    <button type="button" className="primary" onClick={scrollToProducts}>
-                      {slide.cta}
-                    </button>
-                    <button type="button" className="ghost" onClick={scrollToProducts}>
-                      Learn more
-                    </button>
-                  </div>
-                </div>
-                <div className="hero-image">
-                  <img src={slide.image} alt="" />
-                </div>
-              </div>
-            ))}
-            <div className="carousel-controls">
-              {HERO_SLIDES.map((_, index) => (
+            <div className="hero-popular">
+              <span className="hero-popular-label">Popular:</span>
+              {POPULAR_CHIPS.map((chip) => (
                 <button
-                  key={index}
-                  className={`dot ${activeSlide === index ? 'active' : ''}`}
-                  onClick={() => setActiveSlide(index)}
-                  aria-label={`Go to slide ${index + 1}`}
-                />
+                  key={chip.category}
+                  type="button"
+                  className={`hero-popular-chip ${selectedCategory === chip.category ? 'is-active' : ''}`}
+                  onClick={() => handleCategorySelect(chip.category)}
+                >
+                  {chip.label}
+                </button>
               ))}
+            </div>
+
+            <div className="hero-slider-controls">
+              <button
+                type="button"
+                className="hero-slider-arrow"
+                aria-label="Previous slide"
+                onClick={() =>
+                  setActiveSlide((current) => (current - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)
+                }
+              >
+                ‹
+              </button>
+              <div className="hero-slider-dots">
+                {HERO_SLIDES.map((_, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    className={`hero-slider-dot ${activeSlide === index ? 'active' : ''}`}
+                    onClick={() => setActiveSlide(index)}
+                    aria-label={`Go to slide ${index + 1}`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                className="hero-slider-arrow"
+                aria-label="Next slide"
+                onClick={() => setActiveSlide((current) => (current + 1) % HERO_SLIDES.length)}
+              >
+                ›
+              </button>
+            </div>
+          </div>
+
+          <div className="hero-showcase-visual">
+            <img src={currentSlide.image} alt={currentSlide.title} />
+          </div>
+        </div>
+      </main>
+
+      <section className="trust-strip" aria-label="Store highlights">
+        <div className="trust-strip-inner">
+          <div className="trust-item">
+            <span className="trust-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="1" y="3" width="15" height="13" />
+                <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+                <circle cx="5.5" cy="18.5" r="2.5" />
+                <circle cx="18.5" cy="18.5" r="2.5" />
+              </svg>
+            </span>
+            <div>
+              <strong>Islandwide Delivery</strong>
+              <span>Fast courier shipping across Sri Lanka</span>
+            </div>
+          </div>
+
+          <div className="trust-item">
+            <span className="trust-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+              </svg>
+            </span>
+            <div>
+              <strong>Quality Tested</strong>
+              <span>Verified components &amp; modules</span>
+            </div>
+          </div>
+
+          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="trust-item trust-item-link">
+            <span className="trust-icon trust-icon--wa" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+              </svg>
+            </span>
+            <div>
+              <strong>WhatsApp Direct</strong>
+              <span>Instant chat for orders &amp; inquiries</span>
+            </div>
+          </a>
+
+          <div className="trust-item">
+            <span className="trust-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+            </span>
+            <div>
+              <strong>Live Stock &amp; Cart</strong>
+              <span>Real-time inventory from our store</span>
             </div>
           </div>
         </div>
-
-        <aside className="hero-right">
-          <div className="side-card">
-            <div className="side-label">Your Account</div>
-            {isAuthenticated ? (
-              <>
-                <h3>
-                  Welcome, {user?.user_metadata?.full_name || user?.email || 'Customer'}
-                </h3>
-                {isAdmin && (
-                  <Link to="/admin/dashboard" className="primary ghost-link auth-inline-link">
-                    Go to Admin Panel
-                  </Link>
-                )}
-                <button type="button" className="ghost small" onClick={signOut}>
-                  Sign Out
-                </button>
-              </>
-            ) : (
-              <>
-                <h3>Sign in for the best experience</h3>
-                <Link to="/signin" className="primary ghost-link auth-inline-link">
-                  Sign In Securely
-                </Link>
-                <Link to="/create-account" className="ghost ghost-link small">
-                  Create an Account
-                </Link>
-              </>
-            )}
-          </div>
-          <div className="side-card dark">
-            <div className="side-label">Become a Seller</div>
-            <h3>Join our marketplace</h3>
-            <p>Reach thousands of builders and hobbyists.</p>
-            <button type="button" className="ghost">
-              Apply Now
-            </button>
-          </div>
-        </aside>
-      </main>
+      </section>
 
       <section className="section store-catalog" id="products">
         <div className="store-catalog-head">
@@ -439,57 +462,49 @@ function App() {
               const isOut = product.stockStatus === 'Out of stock'
               const imageSrc = product.imageUrl || getFallbackImage(product.category)
               return (
-                <article key={product.id} className="product-card store-product-card">
-                  <div
-                    className="product-thumb store-product-thumb"
-                    onClick={() => setSelectedProduct(product)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        setSelectedProduct(product)
-                      }
-                    }}
-                  >
-                    <img
-                      src={imageSrc}
-                      alt={product.name}
-                      onError={handleImageError(product.category)}
-                    />
-                  </div>
-
-                  <div className="store-badge-row">
-                    <span className="store-category-pill">{product.category}</span>
-                    <span className={`store-stock-pill ${stockBadgeClass(product.stockStatus)}`}>
-                      {product.stockStatus}
-                    </span>
-                  </div>
-
-                  <div className="store-product-body">
-                    <h3 className="product-name store-product-title">{product.name}</h3>
-                    <p className="store-product-desc">
-                      {product.description || 'Quality electronic component from Eltronics.'}
-                    </p>
-                  </div>
-
-                  <div className="store-price-block">
-                    <div className="price">{formatCurrency(product.price, settings.currency)}</div>
-                    <div className="store-qty-label">
-                      {isOut ? 'Currently unavailable' : `${product.stock} in stock`}
-                    </div>
-                  </div>
-
-                  <div className="store-card-actions">
+                <article key={product.id} className="clean-product-card">
+                  <div className="clean-product-media">
                     <button
                       type="button"
-                      className="ghost small"
+                      className="clean-product-image-btn"
+                      onClick={() => setSelectedProduct(product)}
+                      aria-label={`View details for ${product.name}`}
+                    >
+                      <img
+                        src={imageSrc}
+                        alt={product.name}
+                        onError={handleImageError(product.category)}
+                      />
+                    </button>
+
+                    {isOut && (
+                      <span className="clean-stock-tag clean-stock-tag--out">Out of stock</span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="clean-product-title"
+                    onClick={() => setSelectedProduct(product)}
+                  >
+                    {product.name}
+                  </button>
+
+                  <div className="clean-product-price">
+                    {formatCurrency(product.price, settings.currency)}
+                  </div>
+
+                  <div className="clean-card-actions">
+                    <button
+                      type="button"
+                      className="clean-quick-view-btn"
                       onClick={() => setSelectedProduct(product)}
                     >
-                      Details
+                      Quick View
                     </button>
                     <button
                       type="button"
-                      className="primary small-button store-add-btn"
+                      className="clean-add-cart-btn"
                       disabled={isOut}
                       onClick={() => handleAddToCart(product)}
                     >
@@ -555,10 +570,6 @@ function App() {
               </p>
               <div className="store-detail-meta">
                 <div>
-                  <span>Category</span>
-                  <strong>{selectedProduct.category}</strong>
-                </div>
-                <div>
                   <span>Availability</span>
                   <strong>
                     {selectedProduct.stockStatus === 'Out of stock'
@@ -589,7 +600,7 @@ function App() {
                 onClick={() => {
                   setCart([])
                   setCartOpen(false)
-                  setCartToast('Cart cleared. Contact us to complete your order.')
+                  setCartToast('Cart cleared. Contact us on WhatsApp to complete your order.')
                 }}
               >
                 Clear Cart

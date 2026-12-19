@@ -25,6 +25,10 @@ function AuthOverlay({ mode }) {
         setError('Please enter your full name.')
         return
       }
+      if (phone && phone.length !== 10) {
+        setError('Phone number must be 10 digits (e.g. 0771234567).')
+        return
+      }
       if (password.length < 6) {
         setError('Password must be at least 6 characters.')
         return
@@ -59,7 +63,7 @@ function AuthOverlay({ mode }) {
       aria-modal="true"
       aria-label={isSignIn ? 'Sign in' : 'Create account'}
     >
-      <div className="auth-overlay-panel">
+      <div className={`auth-overlay-panel ${!isSignIn ? 'auth-overlay-panel--register' : ''}`}>
         <Link to="/" className="auth-overlay-close" aria-label="Close dialog">
           ×
         </Link>
@@ -81,42 +85,58 @@ function AuthOverlay({ mode }) {
             </div>
           )}
 
-          {!isSignIn && (
-            <label>
-              Full name
-              <input
-                type="text"
-                required
-                placeholder="Your name"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
-            </label>
-          )}
-
-          <label>
-            Email
-            <input
-              type="email"
-              required
-              placeholder="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-            />
-          </label>
-
-          {!isSignIn && (
+          {!isSignIn ? (
             <>
-              <label>
-                Phone
-                <input
-                  type="tel"
-                  placeholder="+94 77 000 0000"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </label>
+              <div className="auth-form-row">
+                <label>
+                  Full name
+                  <input
+                    type="text"
+                    required
+                    placeholder="Your name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                  />
+                </label>
+
+                <label>
+                  Email
+                  <input
+                    type="email"
+                    required
+                    placeholder="Email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                  />
+                </label>
+              </div>
+
+              <div className="auth-form-row">
+                <label>
+                  Phone
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    placeholder="077 123 4567"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  />
+                </label>
+
+                <label>
+                  City
+                  <input
+                    type="text"
+                    placeholder="Colombo"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                </label>
+              </div>
+
               <label>
                 Address
                 <input
@@ -127,42 +147,59 @@ function AuthOverlay({ mode }) {
                   autoComplete="street-address"
                 />
               </label>
+
+              <div className="auth-form-row">
+                <label>
+                  Password
+                  <input
+                    type="password"
+                    required
+                    placeholder="Create password (min 6 chars)"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                </label>
+
+                <label>
+                  Confirm password
+                  <input
+                    type="password"
+                    required
+                    placeholder="Repeat password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                </label>
+              </div>
+            </>
+          ) : (
+            <>
               <label>
-                City
+                Email
                 <input
-                  type="text"
-                  placeholder="Colombo"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
+                  type="email"
+                  required
+                  placeholder="Email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                />
+              </label>
+
+              <label>
+                Password
+                <input
+                  type="password"
+                  required
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
                 />
               </label>
             </>
-          )}
-
-          <label>
-            Password
-            <input
-              type="password"
-              required
-              placeholder={isSignIn ? 'Password' : 'Create password (min 6 chars)'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={isSignIn ? 'current-password' : 'new-password'}
-            />
-          </label>
-
-          {!isSignIn && (
-            <label>
-              Confirm password
-              <input
-                type="password"
-                required
-                placeholder="Repeat password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                autoComplete="new-password"
-              />
-            </label>
           )}
 
           {error && <div className="auth-overlay-error">{error}</div>}
